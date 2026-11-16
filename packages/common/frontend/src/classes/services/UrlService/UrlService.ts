@@ -33,13 +33,20 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
     const urlObject = new URL(url);
     const urlParams = new URLSearchParams(urlObject.search);
     const authEndpointFromUrl = urlParams.get('auth-endpoint');
-    const inputFastaUrlFromUrl = urlParams.get('input-fasta');
+    const rawFastaUrls = urlParams.getAll('input-fasta');
     const inputMetadataUrlFromUrl = urlParams.get('input-metadata');
+    const inputReferenceUrlFromUrl = urlParams.get('input-reference');
     const returnUrlFromUrl = urlParams.get('return-url');
 
+    const validFastaUrls = rawFastaUrls
+      .map((u) => u.trim())
+      .filter((u) => Boolean(u) && UrlUtil.isValidResourceUrl(u));
+
     const authEndpoint = authEndpointFromUrl && UrlUtil.isValidResourceUrl(authEndpointFromUrl) ? authEndpointFromUrl : undefined;
-    const inputFastaUrl = inputFastaUrlFromUrl && UrlUtil.isValidResourceUrl(inputFastaUrlFromUrl) ? inputFastaUrlFromUrl : undefined;
+    const inputFastaUrls: string[] | undefined = validFastaUrls.length > 0 ? validFastaUrls : undefined;
+    const inputFastaUrl = inputFastaUrls?.[0];
     const inputMetadataUrl = inputMetadataUrlFromUrl && UrlUtil.isValidResourceUrl(inputMetadataUrlFromUrl) ? inputMetadataUrlFromUrl : undefined;
+    const inputReferenceUrl = inputReferenceUrlFromUrl && UrlUtil.isValidResourceUrl(inputReferenceUrlFromUrl) ? inputReferenceUrlFromUrl : undefined;
     const returnUrl = returnUrlFromUrl && UrlUtil.isValidResourceUrl(returnUrlFromUrl) ? returnUrlFromUrl : undefined;
 
     return {
@@ -47,7 +54,9 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
       authEndpoint,
       authRealm: urlParams.get('auth-realm') ?? undefined,
       inputFastaUrl,
+      inputFastaUrls,
       inputMetadataUrl,
+      inputReferenceUrl,
       organism: urlParams.get('organism') ?? undefined,
       returnUrl,
       targetOrganism: urlParams.get('target-organism') ?? undefined,

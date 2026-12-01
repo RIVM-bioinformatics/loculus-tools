@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.13.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/common-frontend-v0.12.0...common-frontend-v0.13.0) (2026-12-01)
+
+
+### Features
+
+* **frontend:** create useFastaDataTransfer hook ([0a2f1ac](https://github.com/RIVM-bioinformatics/loculus-tools/commit/0a2f1acf00a1f255b3170ae541371e5ce5592a90))
+* **seqeditor:** add deselect menu option and improve some styling ([e383a6f](https://github.com/RIVM-bioinformatics/loculus-tools/commit/e383a6f3226a60472cea5a12fa13cffd81a2f3a4))
+* **seqeditor:** frontend amino acid translations ([5c90717](https://github.com/RIVM-bioinformatics/loculus-tools/commit/5c90717989ff92a5c6274468ddc84625eaf2b2b0))
+
+
+### Bug Fixes
+
+* attempt to fix message between sequence editor and phylogeny viewer ([508561c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/508561c36914fb97dfd81a952775ab93ce8b4ea9))
+
 ## [0.12.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/common-frontend-v0.11.0...common-frontend-v0.12.0) (2026-11-17)
 
 

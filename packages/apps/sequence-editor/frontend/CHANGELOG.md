@@ -1,5 +1,44 @@
 # Changelog
 
+## [1.11.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/sequence-editor-frontend-v1.10.0...sequence-editor-frontend-v1.11.0) (2026-12-01)
+
+
+### Features
+
+* add amino acid codon overlay functionality to viewport extraction ([#93](https://github.com/RIVM-bioinformatics/loculus-tools/issues/93)) ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add amino acid codon overlay functionality to viewport extraction ([#93](https://github.com/RIVM-bioinformatics/loculus-tools/issues/93)) ([e29d71b](https://github.com/RIVM-bioinformatics/loculus-tools/commit/e29d71bb621c48344a5595cc8d3e188dc711de31))
+* add constants for undo stack depth and max history bytes ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add history tracking for insert at subset commands ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add history tracking for prepended sequences ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for delete at subset command ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for delete column command ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for delete rows command ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for full matrix replacement commands ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for horizontal move command ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add new history tracking for row reorder commands ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* add stalerevision StructuredEngineError return value to `apply_aligned_fasta` call ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* enhance runCommand to support abort behavior configuration ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* extend MsaEngine struct with history bytes and revision tracking ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* **frontend:** create useFastaDataTransfer hook ([0a2f1ac](https://github.com/RIVM-bioinformatics/loculus-tools/commit/0a2f1acf00a1f255b3170ae541371e5ce5592a90))
+* implement apply_undo_action and apply_redo_action for command handling ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* implement delete at subset functionality in redo action ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* implement UndoCommand and SubstitutionRecord for history tracking ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* move push to undo command to history module ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* optimize history memory usage and tracking ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* optimize row reordering by implementing in-place permutation ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* **seqeditor:** add deselect menu option and improve some styling ([e383a6f](https://github.com/RIVM-bioinformatics/loculus-tools/commit/e383a6f3226a60472cea5a12fa13cffd81a2f3a4))
+* **seqeditor:** frontend amino acid translations ([5c90717](https://github.com/RIVM-bioinformatics/loculus-tools/commit/5c90717989ff92a5c6274468ddc84625eaf2b2b0))
+
+
+### Bug Fixes
+
+* attempt to fix message between sequence editor and phylogeny viewer ([508561c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/508561c36914fb97dfd81a952775ab93ce8b4ea9))
+* don't track a history event when applying identical sequence matrices ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* improve validation in apply_undo_action and apply_redo_action for RowReorderCommand ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* remove async code in window.open ([ed2f710](https://github.com/RIVM-bioinformatics/loculus-tools/commit/ed2f710fb45f479c75109d1f5422aef830041d53))
+* update delete row history tracking to work in batches ([2ea330c](https://github.com/RIVM-bioinformatics/loculus-tools/commit/2ea330c10f521ca13d2b534534f08e4dd3c50a3f))
+* use gapped fasta when sequence editor opens in phylogeny viewer ([e192f76](https://github.com/RIVM-bioinformatics/loculus-tools/commit/e192f76a2b1f45a9431f71dff175b3be2751621a))
+
 ## [1.10.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/sequence-editor-frontend-v1.9.0...sequence-editor-frontend-v1.10.0) (2026-11-17)
 
 

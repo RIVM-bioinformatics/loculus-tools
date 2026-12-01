@@ -170,6 +170,11 @@ export const SequenceEditorMenu = () => {
       },
       {
         items: [
+          {
+            callback: () => container.resolve(SequenceEditorEventBusService).emit('onDeselect'),
+            divider: true,
+            label: 'Deselect',
+          },
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionLeft),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionRight),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionUp),
@@ -186,7 +191,7 @@ export const SequenceEditorMenu = () => {
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowUp),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowDown),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToStart),
-          createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToEnd, true),
+          createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToEnd),
         ],
         label: 'Selection',
       },
@@ -227,9 +232,9 @@ export const SequenceEditorMenu = () => {
       {menuData.map((item) => (
         <NestedDropdown
           ButtonProps={{
-            color: 'secondary',
+            color: 'inherit',
             disabled: item.disabled,
-            size: 'medium',
+            size: 'small',
             variant: 'text',
           }}
           key={item.label}

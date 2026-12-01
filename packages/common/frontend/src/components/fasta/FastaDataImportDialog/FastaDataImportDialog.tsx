@@ -231,15 +231,15 @@ export const FastaDataImportDialog = withDialog<FastaDataImportDialogProps, Fast
           >
             <Tab
               label={'File Upload'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
             <Tab
               label={'Public URL'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
             <Tab
               label={'Direct Paste'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
           </Tabs>
           {fastaTab === FASTA_TAB.DROP && (
@@ -307,15 +307,15 @@ export const FastaDataImportDialog = withDialog<FastaDataImportDialogProps, Fast
           >
             <Tab
               label={'File Upload'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
             <Tab
               label={'Public URL'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
             <Tab
               label={'Direct Paste'}
-              sx={{ fontSize: '0.85rem', py: 0.5 }}
+              sx={{ fontSize: '0.85rem', fontWeight: 800, py: 0.5 }}
             />
           </Tabs>
           {metadataTab === META_DATA_TAB.DROP && (

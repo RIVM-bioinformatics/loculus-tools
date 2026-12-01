@@ -8,6 +8,7 @@ export type SequenceEditorEventBusServiceEvent = {
   onCopySelection: void;
   onDeleteBackward: void;
   onDeleteRows: void;
+  onDeselect: void;
   onExpandSelection: EDITOR_DIRECTION;
   onExportGappedFasta: void;
   onExportToLoculus: void;

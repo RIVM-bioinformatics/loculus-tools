@@ -771,6 +771,11 @@ export const SequenceEditor = () => {
         }
       }),
       // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
+      eventBusService.addEventListener('onDeselect', () => {
+        selectionSubject.next(null);
+        initialSelectionRef.current = null;
+      }),
+      // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
       eventBusService.addEventListener('onExpandSelection', (direction) => expandSelection(direction)),
       // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
       eventBusService.addEventListener('onCopySelection', async () => {

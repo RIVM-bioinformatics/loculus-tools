@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.11.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/phylogeny-viewer-frontend-v1.10.0...phylogeny-viewer-frontend-v1.11.0) (2026-12-01)
+
+
+### Features
+
+* **seqeditor:** frontend amino acid translations ([5c90717](https://github.com/RIVM-bioinformatics/loculus-tools/commit/5c90717989ff92a5c6274468ddc84625eaf2b2b0))
+
 ## [1.10.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/phylogeny-viewer-frontend-v1.9.0...phylogeny-viewer-frontend-v1.10.0) (2026-11-17)
 
 

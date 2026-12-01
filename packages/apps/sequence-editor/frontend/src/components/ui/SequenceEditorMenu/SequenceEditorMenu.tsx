@@ -49,6 +49,7 @@ const CODE_KEYS = new Map<string, ShortcutKey>([
   ['Delete', { label: 'Delete' }],
   ['End', { label: 'End' }],
   ['Home', { label: 'Home' }],
+  ['KeyZ', { label: 'Z' }],
   ['PageDown', { label: 'Page down' }],
   ['PageUp', { label: 'Page up' }],
   ['Space', { icon: SpaceBar, label: 'Space' }],

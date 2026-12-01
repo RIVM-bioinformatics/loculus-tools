@@ -158,7 +158,7 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   redo: {
     callback: emitVoid('onRedo'),
     description: 'Redo',
-    shortcut: { key: 'z', modifiers: [['Meta', 'Shift'], ['Control', 'Shift']] },
+    shortcut: { code: 'KeyZ', modifiers: [['Meta', 'Shift'], ['Control', 'Shift']] },
   },
   scrollPageDown: {
     callback: emitVoid('onScrollPageDown'),

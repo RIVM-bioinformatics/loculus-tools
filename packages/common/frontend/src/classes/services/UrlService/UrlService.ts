@@ -84,6 +84,6 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
   }
 
   private readonly updateParams = (): void => {
-    this.next(UrlService.getParamsFromUrl(this.windowService.document.location.href));
+    this.next(UrlService.getParamsFromUrl(this.windowService.document?.location?.href ?? ''));
   };
 }

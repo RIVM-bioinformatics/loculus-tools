@@ -256,8 +256,8 @@ importers:
         specifier: 4.10.0
         version: 4.10.0(494b2f32d64774027b47dec30c04e2f4)
       '@gen-epix/ui-phylogenetic-tree':
-        specifier: 3.13.0
-        version: 3.13.0(@gen-epix/ui-core@3.14.1(react@19.3.1)(tsyringe@4.10.0))(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tsyringe@4.10.0)
+        specifier: 3.13.1
+        version: 3.13.1(@gen-epix/ui-core@3.14.1(react@19.3.1)(tsyringe@4.10.0))(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tsyringe@4.10.0)
       '@mui/icons-material':
         specifier: 9.6.0
         version: 9.6.0(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
@@ -1218,8 +1218,8 @@ packages:
       react: '*'
       tsyringe: '*'
 
-  '@gen-epix/ui-phylogenetic-tree@3.13.0':
-    resolution: {integrity: sha512-wwOVqORywOF/QpDkHxSe69F0KkMfi0GDxjKhFz9tKzE1rw/nqTDyjpYko6Y5MZ7Ctzf+fBhoybDUTlMW768cdQ==}
+  '@gen-epix/ui-phylogenetic-tree@3.13.1':
+    resolution: {integrity: sha512-4GcU0NAzWzZtaST2d/SJBvG4HoIpINe0hn0koQu1W6NoXunpYaNrSGk33EO61QBe0iOV9wwBcaG7tGefQoVRNA==}
     peerDependencies:
       '@gen-epix/ui-core': ^3.14.1
       '@mui/material': '*'
@@ -6157,7 +6157,7 @@ snapshots:
       tsyringe: 4.10.0
       uuid: 14.0.3
 
-  '@gen-epix/ui-phylogenetic-tree@3.13.0(@gen-epix/ui-core@3.14.1(react@19.3.1)(tsyringe@4.10.0))(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tsyringe@4.10.0)':
+  '@gen-epix/ui-phylogenetic-tree@3.13.1(@gen-epix/ui-core@3.14.1(react@19.3.1)(tsyringe@4.10.0))(@mui/material@9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(react@19.3.1)(tsyringe@4.10.0)':
     dependencies:
       '@gen-epix/ui-core': 3.14.1(react@19.3.1)(tsyringe@4.10.0)
       '@mui/material': 9.6.0(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@emotion/styled@11.14.1(@emotion/react@11.14.0(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react@19.3.1)(supports-color@11.0.0))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

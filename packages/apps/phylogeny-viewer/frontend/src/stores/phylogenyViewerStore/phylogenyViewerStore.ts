@@ -1,6 +1,5 @@
 import { container } from 'tsyringe';
 import { createStore } from 'zustand';
-import uniq from 'lodash/uniq';
 import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaDataUtil';
 import type {
   FastaDataStoreActions,
@@ -46,13 +45,11 @@ export interface PhylogenyViewerStoreActions extends FastaDataStoreActions {
   setShowLeafLabels: (show: boolean) => void;
   setShowScaleBar: (show: boolean) => void;
   setTooltip: (tooltip: NodeTooltipInfo | null) => void;
-  toggleCollapseNode: (nodeId: string) => void;
 }
 
 export interface PhylogenyViewerStoreState extends FastaDataStoreState {
   calculationError: null | string;
   calculationStatus: CALCULATION_STATUS;
-  collapsedNodeIds: string[];
   colorByField: null | string;
   colorMap: ColorMap;
   columnMatchCounts: Record<string, number>;
@@ -74,7 +71,6 @@ const createPhylogenyViewerStoreInitialState = (): PhylogenyViewerStoreState => 
   ...createFastaDataStoreInitialState(),
   calculationError: null,
   calculationStatus: CALCULATION_STATUS.IDLE,
-  collapsedNodeIds: [],
   colorByField: null,
   colorMap: {},
   engine: 'tn93',
@@ -162,7 +158,6 @@ export const phylogenyViewerStore = createStore<PhylogenyViewerStore>((set, get)
     },
     resetTreeView: () => {
       set({
-        collapsedNodeIds: [],
         highlightedIds: [],
         searchQuery: '',
         showBranchLengths: true,
@@ -180,7 +175,7 @@ export const phylogenyViewerStore = createStore<PhylogenyViewerStore>((set, get)
       const records = get().parsedMetadata?.records ?? [];
 
       const values = records.map((r) => r[field] || '');
-      const uniqueValues = uniq(values);
+      const uniqueValues = [...new Set(values)];
 
       const counts: Record<string, number> = {};
       values.forEach((v) => {
@@ -269,14 +264,5 @@ export const phylogenyViewerStore = createStore<PhylogenyViewerStore>((set, get)
     setShowLeafLabels: (show: boolean) => set({ showLeafLabels: show }),
     setShowScaleBar: (show: boolean) => set({ showScaleBar: show }),
     setTooltip: (tooltip: NodeTooltipInfo | null) => set({ tooltip }),
-    toggleCollapseNode: (nodeId: string) => {
-      set((state) => {
-        const exists = state.collapsedNodeIds.includes(nodeId);
-        const next = exists
-          ? state.collapsedNodeIds.filter((id) => id !== nodeId)
-          : [...state.collapsedNodeIds, nodeId];
-        return { collapsedNodeIds: next };
-      });
-    },
   };
 });

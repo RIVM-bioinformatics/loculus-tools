@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useState,
@@ -26,18 +27,33 @@ import UnfoldLessIcon from '@mui/icons-material/UnfoldLess';
 import UnfoldMoreIcon from '@mui/icons-material/UnfoldMore';
 import { useStore } from 'zustand/react';
 import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaDataUtil';
+import type { Subject } from '@gen-epix/ui-core/classes/Subject';
 
 import { phylogenyViewerStore } from '../../../stores/phylogenyViewerStore';
+import { TREE_CONFIG } from '../../../constants/tree';
 
-export const PhylogenyTreeViewDraggableNodeTooltip = () => {
+export type PhylogenyTreeViewDraggableNodeTooltipProps = {
+  collapsedLeaveNodesSubject: Subject<string[]>;
+};
+
+export const PhylogenyTreeViewDraggableNodeTooltip = ({
+  collapsedLeaveNodesSubject,
+}: PhylogenyTreeViewDraggableNodeTooltipProps) => {
   const theme = useTheme();
   const tooltip = useStore(phylogenyViewerStore, (state) => state.tooltip);
   const setTooltip = useStore(phylogenyViewerStore, (state) => state.setTooltip);
-  const collapsedNodeIds = useStore(phylogenyViewerStore, (state) => state.collapsedNodeIds);
-  const toggleCollapseNode = useStore(phylogenyViewerStore, (state) => state.toggleCollapseNode);
   const matchKeyField = useStore(phylogenyViewerStore, (state) => state.matchKeyField);
-
   const parsedMetadata = useStore(phylogenyViewerStore, (state) => state.parsedMetadata);
+  const [collapsedLeaveNodes, setCollapsedLeaveNodes] = useState<string[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = collapsedLeaveNodesSubject.subscribe((data) => {
+      setCollapsedLeaveNodes(data);
+    });
+    return () => unsubscribe();
+  }, [collapsedLeaveNodesSubject]);
+
+  const isCollapsed = tooltip?.subTreeLeaveNames?.every(x => collapsedLeaveNodes.includes(x));
 
   const [position, setPosition] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -76,17 +92,28 @@ export const PhylogenyTreeViewDraggableNodeTooltip = () => {
   }, [setTooltip]);
 
   const onToggleCollapseClick = useCallback(() => {
-    if (tooltip) {
-      toggleCollapseNode(tooltip.nodeName);
+    if (!tooltip) {
+      return;
     }
-  }, [toggleCollapseNode, tooltip]);
+    if (isCollapsed) {
+      // tree was collapsed, now expanding it
+      collapsedLeaveNodesSubject.next(collapsedLeaveNodes.filter(x => !tooltip.subTreeLeaveNames?.includes(x)));
+    } else {
+      // tree was expanded, now collapsing it
+      collapsedLeaveNodesSubject.next([...new Set([...collapsedLeaveNodesSubject.data, ...(tooltip.subTreeLeaveNames ?? [])])]);
+      // adjust the anchor why position to accommodate the collapsed state (amount of leaf nodes * TREE_CONFIG.TREE_ITEM_HEIGHT)
+    }
+
+    setPosition((prev) => {
+      return { x: prev.x, y: prev.y - (((tooltip.subTreeLeaveNames?.length ?? 0) / 2) * TREE_CONFIG.TREE_ITEM_HEIGHT * (isCollapsed ? -1 : 1)) };
+    });
+  }, [collapsedLeaveNodes, collapsedLeaveNodesSubject, isCollapsed, tooltip]);
 
 
   if (!tooltip) {
     return null;
   }
 
-  const isCollapsed = collapsedNodeIds.includes(tooltip.nodeName);
 
   // Look up metadata for leaf
   const metadata = tooltip.isLeaf
@@ -258,7 +285,6 @@ export const PhylogenyTreeViewDraggableNodeTooltip = () => {
                   </Typography>
                   <Button
                     color={'secondary'}
-                    disabled
                     fullWidth
                     onClick={onToggleCollapseClick}
                     size={'small'}

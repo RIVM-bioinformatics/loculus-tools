@@ -177,6 +177,7 @@ export interface EngineWorkerApi {
   redo: () => Promise<boolean>;
   reset: () => Promise<void>;
   search: (query: string, checkRecordNames: boolean) => Promise<EngineSearchResult>;
+  translate: (bounds: ViewportBounds, readingFrame: number) => Promise<EngineViewportResult>;
   undo: () => Promise<boolean>;
   viewport: (bounds: ViewportBounds, overlayReadingFrame?: number) => Promise<EngineViewportResult>;
 }

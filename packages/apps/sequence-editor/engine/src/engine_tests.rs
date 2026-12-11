@@ -1107,38 +1107,21 @@ fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
 }
 
 #[test]
-fn translate_rejects_invalid_reading_frame_with_context() {
-    let mut e = engine_with_sample();
-    let err = e.translate(0, 0, 0, 0, 5).unwrap_err();
-    assert_eq!(err.code, "InvalidReadingFrame");
-    assert_eq!(err.context.unwrap().frame, Some(5));
-}
+fn translated_sequences_have_fixed_width_for_all_reading_frames() {
+    let sequences = [b"ATGAAA".to_vec(), b"ATG".to_vec(), b"".to_vec(), b"A".to_vec()];
 
-#[test]
-fn translate_rejects_oversized_and_overflowing_viewports_with_context() {
-    for (start_row, end_row, start_col, end_col) in [
-        (0, 0, 0, MAX_VIEWPORT_BYTES),
-        (0, 1, 0, MAX_VIEWPORT_BYTES / 2),
-        (0, 0, 0, usize::MAX),
-        (0, 2, 0, usize::MAX / 2),
-        (1, 1, 2, MAX_VIEWPORT_BYTES + 2),
-    ] {
-        let mut engine = engine_with_sample();
-        let error = engine
-            .translate(start_row, end_row, start_col, end_col, 2)
-            .unwrap_err();
-        assert_eq!(error.code, "InvalidViewport");
-        assert!(error.message.contains(&MAX_VIEWPORT_BYTES.to_string()));
-        assert_eq!(
-            error.context,
-            Some(Box::new(ErrorContext {
-                row: Some(start_row),
-                col: Some(start_col),
-                frame: Some(2),
-                ..ErrorContext::default()
-            }))
-        );
-    }
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(1, &sequences),
+        [b"MK".to_vec(), b"M ".to_vec(), b"  ".to_vec(), b"X ".to_vec()]
+    );
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(2, &sequences),
+        [b"X*X".to_vec(), b"XX ".to_vec(), b"   ".to_vec(), b"X  ".to_vec()]
+    );
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(3, &sequences),
+        [b"XEX".to_vec(), b"XX ".to_vec(), b"   ".to_vec(), b"X  ".to_vec()]
+    );
 }
 
 #[test]

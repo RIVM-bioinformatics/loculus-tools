@@ -86,8 +86,6 @@ export const SequenceActionsBar = () => {
           </Button>
           <Button
             aria-pressed={readingMode === READING_MODE.AMINO_ACIDS_CONDENSED}
-            // # !FIXME: to be implemented
-            disabled
             // eslint-disable-next-line @eslint-react/kit/jsx-no-bind
             onClick={() => onReadingModeChange(READING_MODE.AMINO_ACIDS_CONDENSED)}
             variant={readingMode === READING_MODE.AMINO_ACIDS_CONDENSED ? 'contained' : 'outlined'}

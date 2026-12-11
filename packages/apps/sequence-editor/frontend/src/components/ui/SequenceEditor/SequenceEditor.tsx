@@ -117,7 +117,11 @@ export const SequenceEditor = () => {
     const geometry = geometrySubject.data;
     const meta = metaSubject.data;
     if (geometry && meta) {
-      const horizontalSize = geometry.labelWidth + geometry.cellWidth + meta.alignmentWidth * geometry.cellWidth;
+      const alignmentWidth = EditorUtil.getDisplayAlignmentWidth(
+        meta.alignmentWidth,
+        sequenceEditorStore.getState().readingMode,
+      );
+      const horizontalSize = geometry.labelWidth + geometry.cellWidth + alignmentWidth * geometry.cellWidth;
       const verticalSize = geometry.rulerHeight + meta.sequenceCount * geometry.cellHeight;
       if (horizontalScrollBarSizeRef.current !== horizontalSize) {
         horizontalScrollBarSizeRef.current = horizontalSize;
@@ -156,9 +160,13 @@ export const SequenceEditor = () => {
     }
     const { scrollLeft, scrollTop } = scrollSubject.data;
     const { height, width } = containerDimensionsRef.current;
+    const alignmentWidth = EditorUtil.getDisplayAlignmentWidth(
+      meta.alignmentWidth,
+      sequenceEditorStore.getState().readingMode,
+    );
     const visibleRange = EditorUtil.getVisibleGridRange({
       geometry,
-      numCols: meta.alignmentWidth,
+      numCols: alignmentWidth,
       numRows: meta.sequenceCount,
       scrollLeft,
       scrollTop,
@@ -319,12 +327,20 @@ export const SequenceEditor = () => {
             cachedGridRange: cachedGridRangeWithViewPortResultRef.current.range,
             visibleGridRange: visibleGridRangeWithArguments.visibleGridRange.visible,
           })) {
-            const viewportCommand = editorService.viewport({
+            const bounds = {
               endCol: visibleGridRangeWithArguments.visibleGridRange.cache.endCol,
               endRow: visibleGridRangeWithArguments.visibleGridRange.cache.endRow,
               startCol: visibleGridRangeWithArguments.visibleGridRange.cache.startCol,
               startRow: visibleGridRangeWithArguments.visibleGridRange.cache.startRow,
-            }, sequenceEditorStore.getState().readingMode !== READING_MODE.NUCLEOTIDE ? sequenceEditorStore.getState().readingFrame : undefined, abortController.signal);
+            };
+            const { readingFrame, readingMode } = sequenceEditorStore.getState();
+            const viewportCommand = readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+              ? editorService.translate(bounds, readingFrame, abortController.signal)
+              : editorService.viewport(
+                bounds,
+                readingMode !== READING_MODE.NUCLEOTIDE ? readingFrame : undefined,
+                abortController.signal,
+              );
             const viewportResult = await viewportCommand;
             if (!isActive || viewportCommand.abortSignal?.aborted) {
               return;
@@ -348,15 +364,20 @@ export const SequenceEditor = () => {
             if (!canvasRef.current || !sequenceEditorStore.getState().nucleotidePalette || !sequenceEditorStore.getState().aminoAcidPalette || !cachedGridRangeWithViewPortResultRef.current || !metaSubject.data || !cachedGridRangeWithRowNamesRef.current) {
               return;
             }
+            const { readingFrame, readingMode } = sequenceEditorStore.getState();
+            const meta = metaSubject.data;
             editorAssemblyRef.current = EditorUtil.drawCanvas({
               aminoAcidPalette: sequenceEditorStore.getState().aminoAcidPalette,
               canvasElement: canvasRef.current,
               devicePixelRatio: container.resolve(DevicePixelRatioService).data,
               geometry: visibleGridRangeWithArguments.geometry,
-              meta: metaSubject.data,
+              meta: {
+                ...meta,
+                alignmentWidth: EditorUtil.getDisplayAlignmentWidth(meta.alignmentWidth, readingMode),
+              },
               nucleotidePalette: sequenceEditorStore.getState().nucleotidePalette,
-              readingFrame: sequenceEditorStore.getState().readingFrame,
-              readingMode: sequenceEditorStore.getState().readingMode,
+              readingFrame,
+              readingMode,
               rowNames: cachedGridRangeWithRowNamesRef.current.rowNames,
               rowNamesStartRow: cachedGridRangeWithRowNamesRef.current.range.startRow,
               scrollLeft: visibleGridRangeWithArguments.scrollLeft,
@@ -424,13 +445,14 @@ export const SequenceEditor = () => {
       visibleRangeRequestRef.current += 1;
       unsubscribeItems.forEach(unsubscribe => unsubscribe());
     };
-  }, [editorService, geometrySubject, metaSubject, selectionSubject, updateVisibleRange, visibleRangeSubject]);
+  }, [editorService, geometrySubject, metaSubject, selectionSubject, updateScrollbars, updateVisibleRange, visibleRangeSubject]);
 
   useEffect(() => {
     const unsubscribeItems = [
       sequenceEditorStore.subscribe((state, prevState) => {
         if (state.readingMode !== prevState.readingMode || state.readingFrame !== prevState.readingFrame) {
           cachedGridRangeWithViewPortResultRef.current = null;
+          updateScrollbars();
           updateVisibleRange();
         }
         if (state.nucleotidePalette !== prevState.nucleotidePalette || state.aminoAcidPalette !== prevState.aminoAcidPalette) {
@@ -533,8 +555,9 @@ export const SequenceEditor = () => {
   }, []);
 
   const preventMutations = useCallback(() => {
-    if (sequenceEditorStore.getState().readingMode === READING_MODE.AMINO_ACIDS) {
-      sequenceEditorStore.getState().setLatestMessage('Mutations are not allowed in amino acid reading mode.');
+    const readingMode = sequenceEditorStore.getState().readingMode;
+    if (readingMode === READING_MODE.AMINO_ACIDS || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) {
+      sequenceEditorStore.getState().setLatestMessage('Editing is not allowed in amino acid reading mode.');
       return true;
     }
     return false;

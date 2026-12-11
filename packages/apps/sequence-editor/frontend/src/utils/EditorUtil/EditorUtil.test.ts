@@ -10,8 +10,19 @@ import {
 } from 'vitest';
 
 import type { EditorSelection } from '../../models/editor.models';
+import { READING_MODE } from '../../models/editor.models';
 
 import { EditorUtil } from './EditorUtil';
+
+describe('EditorUtil.getDisplayAlignmentWidth', () => {
+  it('uses amino-acid columns for condensed translations', () => {
+    expect(EditorUtil.getDisplayAlignmentWidth(10, READING_MODE.AMINO_ACIDS_CONDENSED)).toBe(4);
+  });
+
+  it('preserves nucleotide columns in other reading modes', () => {
+    expect(EditorUtil.getDisplayAlignmentWidth(10, READING_MODE.AMINO_ACIDS)).toBe(10);
+  });
+});
 
 describe('EditorUtil.getSelectedFasta', () => {
   afterEach(() => {

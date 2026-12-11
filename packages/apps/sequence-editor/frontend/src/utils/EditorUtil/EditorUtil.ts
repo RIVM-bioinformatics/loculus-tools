@@ -359,6 +359,12 @@ export class EditorUtil {
     return editorAssembly;
   }
 
+  public static getDisplayAlignmentWidth(alignmentWidth: number, readingMode: READING_MODE): number {
+    return readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+      ? Math.ceil(alignmentWidth / 3)
+      : alignmentWidth;
+  }
+
   public static getExpandedSelection(currentSelection: EditorSelection, initialSelection: EditorSelection, direction: EDITOR_DIRECTION, metaData: EngineMeta): EditorSelection | null {
     const cells = currentSelection.cells;
     if (cells) {
@@ -609,6 +615,7 @@ export class EditorUtil {
     return null;
   }
 
+
   public static getMutateArguments(selection: EditorSelection | null, metaData: EngineMeta, offset: number = 0): { columns: number[]; rows: number[] } | undefined {
     const cells = selection?.cells;
     if (cells) {
@@ -638,7 +645,6 @@ export class EditorUtil {
 
     return undefined;
   }
-
 
   /**
    * Performs a hit-test against the tree assembly's path maps to find the
@@ -1310,7 +1316,10 @@ export class EditorUtil {
     readingMode?: READING_MODE;
   }): CellRenderConfig {
     const requestedReadingMode = readingMode ?? READING_MODE.NUCLEOTIDE;
-    const effectiveReadingMode = aminoAcidCodonOverlay && requestedReadingMode !== READING_MODE.NUCLEOTIDE
+    const effectiveReadingMode = (
+      aminoAcidCodonOverlay
+      || requestedReadingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+    ) && requestedReadingMode !== READING_MODE.NUCLEOTIDE
       ? requestedReadingMode
       : READING_MODE.NUCLEOTIDE;
     return {
@@ -1355,8 +1364,11 @@ export class EditorUtil {
       overlayByte = aminoAcidCodonOverlay[cellRow * meta.alignmentWidth + cellCol];
     }
     const usesAminoAcidPalette = readingMode === READING_MODE.AMINO_ACIDS
-      || readingMode === READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS;
-    const backgroundByte = usesAminoAcidPalette ? overlayByte : nucleotideByte;
+      || readingMode === READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS
+      || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED;
+    const backgroundByte = usesAminoAcidPalette && readingMode !== READING_MODE.AMINO_ACIDS_CONDENSED
+      ? overlayByte
+      : nucleotideByte;
     let labelByte: number | undefined = nucleotideByte;
     if (readingMode === READING_MODE.AMINO_ACIDS) {
       labelByte = overlayByte;

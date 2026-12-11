@@ -211,14 +211,52 @@ export class EngineWorker implements EngineWorkerApi {
   public async translate(bounds: ViewportBounds, readingFrame: number): Promise<EngineViewportResult> {
     const engine = await this.requireEngine();
     this.validateBounds(bounds);
-    const bytes = engine.translate(
-      bounds.startRow,
-      bounds.endRow,
-      bounds.startCol,
-      bounds.endCol,
-      readingFrame,
-    );
-    return this.buildViewportResult(bytes, bounds);
+    if (!Number.isInteger(readingFrame) || readingFrame < 1 || readingFrame > 3) {
+      throw new RangeError('Expected reading frame 1, 2, or 3');
+    }
+
+    const translatedBytes = engine.translate(readingFrame);
+    const sequenceCount = engine.get_sequence_count();
+    const nucleotideAlignmentWidth = engine.get_alignment_width();
+    const frameOffset = Math.min(readingFrame - 1, nucleotideAlignmentWidth);
+    const translatedAlignmentWidth =
+      Math.floor((frameOffset + 1) / 2)
+      + Math.ceil((nucleotideAlignmentWidth - frameOffset) / 3);
+    const endRow = Math.min(bounds.endRow, sequenceCount - 1);
+    const endCol = Math.min(bounds.endCol, translatedAlignmentWidth - 1);
+
+    if (bounds.startRow > endRow || bounds.startCol > endCol) {
+      return {
+        bytes: new Uint8Array(),
+        cols: 0,
+        rows: 0,
+        startCol: bounds.startCol,
+        startRow: bounds.startRow,
+      };
+    }
+
+    const cols = endCol - bounds.startCol + 1;
+    const rows = endRow - bounds.startRow + 1;
+    const expectedByteLength = sequenceCount * translatedAlignmentWidth;
+    if (translatedBytes.byteLength !== expectedByteLength) {
+      throw new Error(
+        `Translation returned ${translatedBytes.byteLength} bytes; expected ${expectedByteLength}`,
+      );
+    }
+
+    const bytes = new Uint8Array(rows * cols);
+    for (let row = 0; row < rows; row++) {
+      const sourceStart = (bounds.startRow + row) * translatedAlignmentWidth + bounds.startCol;
+      bytes.set(translatedBytes.subarray(sourceStart, sourceStart + cols), row * cols);
+    }
+
+    return {
+      bytes,
+      cols,
+      rows,
+      startCol: bounds.startCol,
+      startRow: bounds.startRow,
+    };
   }
 
   public async undo(): Promise<boolean> {

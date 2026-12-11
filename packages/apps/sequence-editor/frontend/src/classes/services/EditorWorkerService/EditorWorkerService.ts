@@ -284,6 +284,12 @@ export class EditorWorkerService {
     }, abortSignal);
   }
 
+  public translate(bounds: ViewportBounds, readingFrame: number, abortSignal?: AbortSignal): CommandResultWithAbortSignal<EngineViewportResult> {
+    return this.runCommand(async () => {
+      return await this.engineWorkerProxy.translate(bounds, readingFrame);
+    }, abortSignal);
+  }
+
   public undo(abortSignal?: AbortSignal): CommandResultWithAbortSignal<boolean> {
     return this.runCommand(async () => {
       return await this.engineWorkerProxy.undo();

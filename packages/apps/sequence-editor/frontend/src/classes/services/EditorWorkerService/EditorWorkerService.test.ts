@@ -9,7 +9,11 @@ import {
   vi,
 } from 'vitest';
 
-import type { EngineMeta } from '../../../models/editor.models';
+import type {
+  EngineMeta,
+  EngineViewportResult,
+  ViewportBounds,
+} from '../../../models/editor.models';
 
 import { EditorWorkerService } from './EditorWorkerService';
 
@@ -21,6 +25,7 @@ const mockState = vi.hoisted(() => ({
     applyAlignedFasta: vi.fn<(fasta: string, expectedRevision?: number) => Promise<boolean>>(),
     exportGappedFasta: vi.fn<() => Promise<string>>(),
     meta: vi.fn<() => Promise<EngineMeta>>(),
+    translate: vi.fn<(bounds: ViewportBounds, readingFrame: number) => Promise<EngineViewportResult>>(),
   },
   workerInstances: [] as Array<{ terminate: ReturnType<typeof vi.fn> }>,
 }));
@@ -40,7 +45,7 @@ vi.mock('comlink', () => ({
 
 vi.mock('@rivm-loculus-tools/sequence-editor-wasm', () => ({}));
 
-describe('EditorWorkerService.realign', () => {
+describe('EditorWorkerService', () => {
   beforeEach(() => {
     mockState.workerInstances = [];
     mockState.engineApi.exportGappedFasta.mockResolvedValue('>s1\nATGC\n>s2\nAT-C\n');
@@ -114,5 +119,26 @@ describe('EditorWorkerService.realign', () => {
 
     await expect(realignPromise).rejects.toMatchObject({ name: 'AbortError' });
     expect(mockState.engineApi.applyAlignedFasta).not.toHaveBeenCalled();
+  });
+
+  it('requests translations from the engine worker', async () => {
+    const service = new EditorWorkerService();
+    const bounds: ViewportBounds = {
+      endCol: 2,
+      endRow: 3,
+      startCol: 1,
+      startRow: 2,
+    };
+    const result: EngineViewportResult = {
+      bytes: new Uint8Array([77, 75, 77, 75]),
+      cols: 2,
+      rows: 2,
+      startCol: 1,
+      startRow: 2,
+    };
+    mockState.engineApi.translate.mockResolvedValue(result);
+
+    await expect(service.translate(bounds, 2)).resolves.toBe(result);
+    expect(mockState.engineApi.translate).toHaveBeenCalledWith(bounds, 2);
   });
 });

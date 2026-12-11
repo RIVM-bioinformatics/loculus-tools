@@ -49,7 +49,10 @@ export const createFastaDataStoreActions = <T extends FastaDataStore>(kwArgs: { 
   return {
     resetDataset: () => setBaseState(createFastaDataStoreInitialState()),
     setColumnMatchCounts: (counts: Record<string, number>) => setBaseState({ columnMatchCounts: counts }),
-    setData: async (fasta: string, tsv?: string) => {
+    setData: async (fasta: string, tsv?: string) => new Promise<{
+      fastaResult: FastaParseResult;
+      metadataResult?: MetadataParseResult;
+    }>((resolve) => {
       const { resetDataset } = get();
       resetDataset();
       const parsedFasta = FastaUtil.parseFasta(fasta);
@@ -97,8 +100,8 @@ export const createFastaDataStoreActions = <T extends FastaDataStore>(kwArgs: { 
         loadingError: null,
         loadingStatus: LOADING_STATUS.SUCCESS,
       });
-      return Promise.resolve({ fastaResult: parsedFasta, metadataResult: parsedMetadata });
-    },
+      resolve({ fastaResult: parsedFasta, metadataResult: parsedMetadata });
+    }),
     setLoadingStatus: (status: LOADING_STATUS) => setBaseState({ loadingStatus: status }),
     setMatchKeyField: (field: null | string) => setBaseState({ matchKeyField: field }),
   };

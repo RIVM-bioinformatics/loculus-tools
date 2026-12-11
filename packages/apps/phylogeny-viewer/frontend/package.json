@@ -59,7 +59,7 @@
     "@gen-epix/ui-core-components": "4.11.0",
     "@gen-epix/ui-core-form": "4.10.0",
     "@gen-epix/ui-core": "3.14.1",
-    "@gen-epix/ui-phylogenetic-tree": "3.13.1",
+    "@gen-epix/ui-phylogenetic-tree": "3.14.0",
     "@mui/icons-material": "9.6.0",
     "@mui/material": "9.6.0",
     "@mui/styled-engine": "9.6.0",

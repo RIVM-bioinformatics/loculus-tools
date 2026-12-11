@@ -34,6 +34,7 @@ import type {
   EditorSelection,
   EngineMeta,
   EngineSearchResult,
+  EngineViewportResult,
   GridGeometry,
   GridRangeWithRowNames,
   GridRangeWithViewportResults,
@@ -50,7 +51,7 @@ import {
   KEYBOARD_SHORTCUTS,
   MIN_LABEL_WIDTH,
 } from '../../../constants';
-import { EditorUtil } from '../../../utils/EditorUtil';
+import { SequenceEditorUtil } from '../../../utils/SequenceEditorUtil';
 import { EngineErrorUtil } from '../../../utils/EngineErrorUtil';
 import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
 import { SequenceEditorSearchBar } from '../SequenceEditorSearchBar';
@@ -79,6 +80,7 @@ export const SequenceEditor = () => {
   const editorAssemblyRef = useRef<EditorAssembly | null>(null);
   const labelResizeRef = useRef<{ startLabelWidth: number; startX: number } | null>(null);
   const selectionDragRef = useRef<EditorPathProperties | null>(null);
+  const selectionAnchorRef = useRef<EditorPathProperties | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const scrollbarSpacerRef = useRef<HTMLDivElement>(null);
@@ -156,7 +158,7 @@ export const SequenceEditor = () => {
     }
     const { scrollLeft, scrollTop } = scrollSubject.data;
     const { height, width } = containerDimensionsRef.current;
-    const visibleRange = EditorUtil.getVisibleGridRange({
+    const visibleRange = SequenceEditorUtil.getVisibleGridRange({
       geometry,
       numCols: meta.alignmentWidth,
       numRows: meta.sequenceCount,
@@ -186,6 +188,21 @@ export const SequenceEditor = () => {
   }, [containerDimensions, updateScrollbars, updateVisibleRange]);
 
   const maxLabelWidth = containerDimensions.width > 0 ? containerDimensions.width / 2 : MIN_LABEL_WIDTH;
+  const getSelectionAnchor = (selection: EditorSelection | null): EditorPathProperties | null => {
+    if (selection?.rows?.length) {
+      return {
+        row: selection.rows[0],
+        type: EDITOR_PATH_PROPERTIES_TYPE.LABEL,
+      };
+    }
+    if (selection?.cols?.length) {
+      return {
+        col: selection.cols[0],
+        type: EDITOR_PATH_PROPERTIES_TYPE.RULER,
+      };
+    }
+    return null;
+  };
 
   useEffect(() => {
     const removers = [
@@ -245,6 +262,7 @@ export const SequenceEditor = () => {
       cachedGridRangeWithRowNamesRef.current = null;
       scrollSubject.next({ scrollLeft: 0, scrollTop: 0 });
       selectionSubject.next(null);
+      selectionAnchorRef.current = null;
       const initializeCommand = editorService.initialize(abortController.signal);
       await initializeCommand;
       if (initializeCommand.abortSignal?.aborted) {
@@ -293,7 +311,7 @@ export const SequenceEditor = () => {
             return;
           }
 
-          if (!cachedGridRangeWithRowNamesRef.current || !EditorUtil.isWithinGridRange({
+          if (!cachedGridRangeWithRowNamesRef.current || !SequenceEditorUtil.isWithinGridRange({
             cachedGridRange: cachedGridRangeWithRowNamesRef.current.range,
             visibleGridRange: visibleGridRangeWithArguments.visibleGridRange.visible,
           })) {
@@ -315,16 +333,21 @@ export const SequenceEditor = () => {
             };
           }
 
-          if (!cachedGridRangeWithViewPortResultRef.current || !EditorUtil.isWithinGridRange({
-            cachedGridRange: cachedGridRangeWithViewPortResultRef.current.range,
+          const cachedViewportRange = cachedGridRangeWithViewPortResultRef.current?.range;
+          if (!cachedViewportRange || !SequenceEditorUtil.isWithinGridRange({
+            cachedGridRange: cachedViewportRange,
             visibleGridRange: visibleGridRangeWithArguments.visibleGridRange.visible,
           })) {
+            const storeState = sequenceEditorStore.getState();
+            const overlayReadingFrame = storeState.readingMode !== READING_MODE.NUCLEOTIDE
+              ? storeState.readingFrame
+              : undefined;
             const viewportCommand = editorService.viewport({
               endCol: visibleGridRangeWithArguments.visibleGridRange.cache.endCol,
               endRow: visibleGridRangeWithArguments.visibleGridRange.cache.endRow,
               startCol: visibleGridRangeWithArguments.visibleGridRange.cache.startCol,
               startRow: visibleGridRangeWithArguments.visibleGridRange.cache.startRow,
-            }, sequenceEditorStore.getState().readingMode !== READING_MODE.NUCLEOTIDE ? sequenceEditorStore.getState().readingFrame : undefined, abortController.signal);
+            }, overlayReadingFrame, abortController.signal);
             const viewportResult = await viewportCommand;
             if (!isActive || viewportCommand.abortSignal?.aborted) {
               return;
@@ -338,6 +361,54 @@ export const SequenceEditor = () => {
           if (requestId !== visibleRangeRequestRef.current) {
             continue;
           }
+          const storeState = sequenceEditorStore.getState();
+          const cachedViewport = cachedGridRangeWithViewPortResultRef.current;
+          let diffHighlightingReferenceRowResult: EngineViewportResult | null = null;
+          if (storeState.isDiffHighlightingEnabled && cachedViewport) {
+            const { viewportResult } = cachedViewport;
+            const referenceRow = storeState.diffHighlightingReferenceRow;
+            const referenceRowIsVisible = referenceRow >= viewportResult.startRow
+              && referenceRow < viewportResult.startRow + viewportResult.rows;
+            if (referenceRowIsVisible) {
+              diffHighlightingReferenceRowResult = viewportResult;
+            } else if (viewportResult.cols > 0) {
+              const cachedReferenceRowResult = cachedViewport.diffHighlightingReferenceRowResult;
+              if (
+                cachedReferenceRowResult?.startRow === referenceRow
+                && cachedReferenceRowResult.startCol === viewportResult.startCol
+                && cachedReferenceRowResult.cols === viewportResult.cols
+              ) {
+                diffHighlightingReferenceRowResult = cachedReferenceRowResult;
+              } else {
+                const overlayReadingFrame = storeState.readingMode !== READING_MODE.NUCLEOTIDE
+                  ? storeState.readingFrame
+                  : undefined;
+                const referenceRowCommand = editorService.viewport({
+                  endCol: viewportResult.startCol + viewportResult.cols - 1,
+                  endRow: referenceRow,
+                  startCol: viewportResult.startCol,
+                  startRow: referenceRow,
+                }, overlayReadingFrame, abortController.signal);
+                const referenceRowResult = await referenceRowCommand;
+                if (!isActive || referenceRowCommand.abortSignal?.aborted) {
+                  return;
+                }
+                if (requestId !== visibleRangeRequestRef.current) {
+                  continue;
+                }
+                if (cachedGridRangeWithViewPortResultRef.current === cachedViewport) {
+                  cachedGridRangeWithViewPortResultRef.current = {
+                    ...cachedViewport,
+                    diffHighlightingReferenceRowResult: referenceRowResult,
+                  };
+                }
+                diffHighlightingReferenceRowResult = referenceRowResult;
+              }
+            }
+          }
+          if (requestId !== visibleRangeRequestRef.current) {
+            continue;
+          }
           if (animationFrame !== null) {
             cancelAnimationFrame(animationFrame);
           }
@@ -345,18 +416,26 @@ export const SequenceEditor = () => {
             if (!isActive || requestId !== visibleRangeRequestRef.current) {
               return;
             }
-            if (!canvasRef.current || !sequenceEditorStore.getState().nucleotidePalette || !sequenceEditorStore.getState().aminoAcidPalette || !cachedGridRangeWithViewPortResultRef.current || !metaSubject.data || !cachedGridRangeWithRowNamesRef.current) {
+            const drawState = sequenceEditorStore.getState();
+            const drawViewportCache = cachedGridRangeWithViewPortResultRef.current;
+            if (!canvasRef.current || !drawState.nucleotidePalette || !drawState.aminoAcidPalette || !drawViewportCache || !metaSubject.data || !cachedGridRangeWithRowNamesRef.current) {
               return;
             }
-            editorAssemblyRef.current = EditorUtil.drawCanvas({
-              aminoAcidPalette: sequenceEditorStore.getState().aminoAcidPalette,
+            if (drawState.isDiffHighlightingEnabled && !diffHighlightingReferenceRowResult) {
+              return;
+            }
+            editorAssemblyRef.current = SequenceEditorUtil.drawCanvas({
+              aminoAcidPalette: drawState.aminoAcidPalette,
               canvasElement: canvasRef.current,
               devicePixelRatio: container.resolve(DevicePixelRatioService).data,
+              diffHighlightingReferenceRow: drawState.diffHighlightingReferenceRow,
+              diffHighlightingReferenceRowResult,
               geometry: visibleGridRangeWithArguments.geometry,
+              isDiffHighlightingEnabled: drawState.isDiffHighlightingEnabled,
               meta: metaSubject.data,
-              nucleotidePalette: sequenceEditorStore.getState().nucleotidePalette,
-              readingFrame: sequenceEditorStore.getState().readingFrame,
-              readingMode: sequenceEditorStore.getState().readingMode,
+              nucleotidePalette: drawState.nucleotidePalette,
+              readingFrame: drawState.readingFrame,
+              readingMode: drawState.readingMode,
               rowNames: cachedGridRangeWithRowNamesRef.current.rowNames,
               rowNamesStartRow: cachedGridRangeWithRowNamesRef.current.range.startRow,
               scrollLeft: visibleGridRangeWithArguments.scrollLeft,
@@ -364,7 +443,7 @@ export const SequenceEditor = () => {
               searchResult,
               searchResultHighlightedIndex,
               selection: selectionSubject.data,
-              viewport: cachedGridRangeWithViewPortResultRef.current.viewportResult,
+              viewport: drawViewportCache.viewportResult,
               viewportHeight: visibleGridRangeWithArguments.viewportHeight,
               viewportWidth: visibleGridRangeWithArguments.viewportWidth,
             });
@@ -391,7 +470,7 @@ export const SequenceEditor = () => {
         }
         if (state.searchResultHighlightedIndex !== prevState.searchResultHighlightedIndex) {
           searchResultHighlightedIndex = state.searchResultHighlightedIndex;
-          EditorUtil.scrollToSearchResult({
+          SequenceEditorUtil.scrollToSearchResult({
             geometry: geometrySubject.data,
             scrollContainer: scrollContainerRef.current,
             searchResult: state.searchResult,
@@ -434,6 +513,12 @@ export const SequenceEditor = () => {
           updateVisibleRange();
         }
         if (state.nucleotidePalette !== prevState.nucleotidePalette || state.aminoAcidPalette !== prevState.aminoAcidPalette) {
+          updateVisibleRange();
+        }
+        if (
+          state.isDiffHighlightingEnabled !== prevState.isDiffHighlightingEnabled
+          || state.diffHighlightingReferenceRow !== prevState.diffHighlightingReferenceRow
+        ) {
           updateVisibleRange();
         }
       }),
@@ -547,8 +632,9 @@ export const SequenceEditor = () => {
       command: () => Promise<boolean | void>;
       getSelectionPostCommand?: () => EditorSelection | null;
       invalidateRowNames?: boolean;
+      postCommand?: () => Promise<void> | void;
     }): Promise<boolean> => {
-      const { abortSignal, command, getSelectionPostCommand, invalidateRowNames } = args;
+      const { abortSignal, command, getSelectionPostCommand, invalidateRowNames, postCommand } = args;
       try {
         const changed = await command();
         if (abortSignal?.aborted || changed === false) {
@@ -562,8 +648,10 @@ export const SequenceEditor = () => {
         if (getSelectionPostCommand) {
           const selection = getSelectionPostCommand();
           selectionSubject.next(selection);
+          selectionAnchorRef.current = getSelectionAnchor(selection);
           initialSelectionRef.current = selection;
         }
+        await postCommand?.();
         return true;
       } catch (error) {
         if (!abortSignal?.aborted) {
@@ -573,6 +661,25 @@ export const SequenceEditor = () => {
       }
     };
 
+    const getReferenceRowPostCommand = (
+      rows: number[],
+      direction: EDITOR_DIRECTION,
+      sequenceCount: number,
+      moveToEnd: boolean,
+    ) => {
+      const referenceRow = sequenceEditorStore.getState().diffHighlightingReferenceRow;
+      const movedReferenceRow = SequenceEditorUtil.getMovedReferenceRowIndex(
+        referenceRow,
+        rows,
+        direction,
+        sequenceCount,
+        moveToEnd,
+      );
+      return () => {
+        sequenceEditorStore.getState().setDiffHighlightingReferenceRow(movedReferenceRow);
+      };
+    };
+
     const mutate = async (base: string) => {
       if (!metaSubject.data) {
         return;
@@ -580,7 +687,7 @@ export const SequenceEditor = () => {
       if (preventMutations()) {
         return;
       }
-      const mutateArguments = EditorUtil.getMutateArguments(selectionSubject.data, metaSubject.data);
+      const mutateArguments = SequenceEditorUtil.getMutateArguments(selectionSubject.data, metaSubject.data);
       if (!mutateArguments) {
         return;
       }
@@ -593,11 +700,12 @@ export const SequenceEditor = () => {
       if (!metaSubject.data) {
         return;
       }
-      const newSelection = EditorUtil.getMovedSelection(selectionSubject.data, direction, metaSubject.data);
+      const newSelection = SequenceEditorUtil.getMovedSelection(selectionSubject.data, direction, metaSubject.data);
       if (newSelection) {
         selectionSubject.next(newSelection);
+        selectionAnchorRef.current = getSelectionAnchor(newSelection);
         if (initialSelectionRef.current) {
-          const newInitialSelection = EditorUtil.getMovedSelection(initialSelectionRef.current, direction, metaSubject.data);
+          const newInitialSelection = SequenceEditorUtil.getMovedSelection(initialSelectionRef.current, direction, metaSubject.data);
           initialSelectionRef.current = newInitialSelection;
         } else {
           initialSelectionRef.current = newSelection;
@@ -609,7 +717,7 @@ export const SequenceEditor = () => {
       if (!metaSubject.data || !initialSelectionRef.current || !selectionSubject.data) {
         return;
       }
-      const newSelection = EditorUtil.getExpandedSelection(selectionSubject.data, initialSelectionRef.current, direction, metaSubject.data);
+      const newSelection = SequenceEditorUtil.getExpandedSelection(selectionSubject.data, initialSelectionRef.current, direction, metaSubject.data);
       if (newSelection) {
         selectionSubject.next(newSelection);
       }
@@ -619,7 +727,7 @@ export const SequenceEditor = () => {
       if (!metaSubject.data) {
         return;
       }
-      const rows = EditorUtil.getRowsToMove(selectionSubject.data, direction, metaSubject.data);
+      const rows = SequenceEditorUtil.getRowsToMove(selectionSubject.data, direction, metaSubject.data);
       if (!rows) {
         return;
       }
@@ -640,8 +748,9 @@ export const SequenceEditor = () => {
           return changed;
         },
         getSelectionPostCommand: () =>
-          EditorUtil.getMovedRowsEndSelection(selectionSubject.data, direction, metaSubject.data),
+          SequenceEditorUtil.getMovedRowsEndSelection(selectionSubject.data, direction, metaSubject.data),
         invalidateRowNames: true,
+        postCommand: getReferenceRowPostCommand(rows, direction, metaSubject.data.sequenceCount, true),
       });
     };
 
@@ -649,7 +758,7 @@ export const SequenceEditor = () => {
       if (!metaSubject.data) {
         return;
       }
-      const rows = EditorUtil.getRowsToMove(selectionSubject.data, direction, metaSubject.data);
+      const rows = SequenceEditorUtil.getRowsToMove(selectionSubject.data, direction, metaSubject.data);
       if (!rows) {
         return;
       }
@@ -660,8 +769,9 @@ export const SequenceEditor = () => {
           }
           return editorService.moveRowsDown(rows);
         },
-        getSelectionPostCommand: () => EditorUtil.getMovedRowsRelativeSelection(selectionSubject.data, direction, metaSubject.data),
+        getSelectionPostCommand: () => SequenceEditorUtil.getMovedRowsRelativeSelection(selectionSubject.data, direction, metaSubject.data),
         invalidateRowNames: true,
+        postCommand: getReferenceRowPostCommand(rows, direction, metaSubject.data.sequenceCount, false),
       });
     };
 
@@ -678,13 +788,13 @@ export const SequenceEditor = () => {
       if (!selectionSubject.data?.cells && (!selectionSubject.data?.cols || selectionSubject.data.cols.length === 0)) {
         return;
       }
-      const mutateArguments = EditorUtil.getMutateArguments(selectionSubject.data, metaSubject.data);
+      const mutateArguments = SequenceEditorUtil.getMutateArguments(selectionSubject.data, metaSubject.data);
       if (!mutateArguments || mutateArguments.columns.length === 0 || mutateArguments.rows.length === 0) {
         return;
       }
       await execute({
         command: async () => editorService.moveHorizontal(mutateArguments.rows, mutateArguments.columns, direction),
-        getSelectionPostCommand: () => EditorUtil.getPostUpsertSelection(selectionSubject.data, direction),
+        getSelectionPostCommand: () => SequenceEditorUtil.getPostUpsertSelection(selectionSubject.data, direction),
       });
     };
 
@@ -719,7 +829,7 @@ export const SequenceEditor = () => {
             sequenceEditorStore.getState().setLatestMessage('Pasted sequences from clipboard');
             return true;
           },
-          getSelectionPostCommand: () => EditorUtil.getPostPasteSequencesSelection(selectionSubject.data, fasta),
+          getSelectionPostCommand: () => SequenceEditorUtil.getPostPasteSequencesSelection(selectionSubject.data, fasta),
           invalidateRowNames: true,
         });
       } catch (error) {
@@ -773,6 +883,7 @@ export const SequenceEditor = () => {
       // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
       eventBusService.addEventListener('onDeselect', () => {
         selectionSubject.next(null);
+        selectionAnchorRef.current = null;
         initialSelectionRef.current = null;
       }),
       // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
@@ -785,7 +896,7 @@ export const SequenceEditor = () => {
         }
         try {
           const fasta = await editorService.exportGappedFasta();
-          const selectedFasta = EditorUtil.getSelectedFasta(fasta, selection);
+          const selectedFasta = SequenceEditorUtil.getSelectedFasta(fasta, selection);
           if (!selectedFasta) {
             return;
           }
@@ -863,13 +974,13 @@ export const SequenceEditor = () => {
           if (preventMutations()) {
             return;
           }
-          const upsertArguments = EditorUtil.getUpsertArguments(selectionSubject.data, metaSubject.data);
+          const upsertArguments = SequenceEditorUtil.getUpsertArguments(selectionSubject.data, metaSubject.data);
           if (!upsertArguments) {
             return;
           }
           await execute({
             command: async () => editorService.insert(upsertArguments.rows, upsertArguments.col),
-            getSelectionPostCommand: () => EditorUtil.getPostUpsertSelection(selectionSubject.data, EDITOR_DIRECTION.RIGHT),
+            getSelectionPostCommand: () => SequenceEditorUtil.getPostUpsertSelection(selectionSubject.data, EDITOR_DIRECTION.RIGHT),
           });
         })();
       }),
@@ -882,13 +993,13 @@ export const SequenceEditor = () => {
           if (preventMutations()) {
             return;
           }
-          const upsertArguments = EditorUtil.getUpsertArguments(selectionSubject.data, metaSubject.data, -1);
+          const upsertArguments = SequenceEditorUtil.getUpsertArguments(selectionSubject.data, metaSubject.data, -1);
           if (!upsertArguments) {
             return;
           }
           await execute({
             command: async () => editorService.delete(upsertArguments.rows, upsertArguments.col),
-            getSelectionPostCommand: () => EditorUtil.getPostUpsertSelection(selectionSubject.data, EDITOR_DIRECTION.LEFT),
+            getSelectionPostCommand: () => SequenceEditorUtil.getPostUpsertSelection(selectionSubject.data, EDITOR_DIRECTION.LEFT),
           });
         })();
       }),
@@ -903,7 +1014,7 @@ export const SequenceEditor = () => {
           }
           const deleted = await execute({
             command: async () => editorService.deleteRows(rows),
-            getSelectionPostCommand: () => EditorUtil.getPostDeleteRowsSelection(selection, meta.sequenceCount),
+            getSelectionPostCommand: () => SequenceEditorUtil.getPostDeleteRowsSelection(selection, meta.sequenceCount),
             invalidateRowNames: true,
           });
           if (deleted) {
@@ -1023,16 +1134,40 @@ export const SequenceEditor = () => {
       return;
     }
 
-    const path = EditorUtil.getPathPropertiesFromCanvas({
+    const path = SequenceEditorUtil.getPathPropertiesFromCanvas({
       canvas,
       devicePixelRatio: currentDevicePixelRatio,
       editorAssembly,
       event: event.nativeEvent,
     });
     if (!path) {
+      selectionSubject.next(null);
+      selectionAnchorRef.current = null;
+      initialSelectionRef.current = null;
+      selectionDragRef.current = null;
+      return;
+    }
+    if (path.type === EDITOR_PATH_PROPERTIES_TYPE.REFERENCE_ROW_BUTTON) {
+      event.preventDefault();
+      selectionDragRef.current = null;
+      sequenceEditorStore.getState().setDiffHighlightingReferenceRow(path.row);
       return;
     }
     if (path.type !== EDITOR_PATH_PROPERTIES_TYPE.DIVIDER) {
+      const shiftClickSelection = event.shiftKey
+        ? SequenceEditorUtil.getShiftClickSelection({
+          currentSelection: selectionSubject.data,
+          endPath: path,
+          startPath: selectionAnchorRef.current,
+        })
+        : undefined;
+      if (shiftClickSelection) {
+        event.preventDefault();
+        selectionDragRef.current = null;
+        selectionSubject.next(shiftClickSelection);
+        return;
+      }
+
       if (path.type === EDITOR_PATH_PROPERTIES_TYPE.LABEL && (event.metaKey || event.ctrlKey)) {
         const selectedRows = selectionSubject.data?.rows ?? [];
         const nextSelectedRows = selectedRows.includes(path.row)
@@ -1043,19 +1178,21 @@ export const SequenceEditor = () => {
         selectionDragRef.current = null;
         if (nextSelectedRows.length === 0) {
           selectionSubject.next(null);
+          selectionAnchorRef.current = null;
           initialSelectionRef.current = null;
           return;
         }
         selectionSubject.next({
           rows: nextSelectedRows,
         });
+        selectionAnchorRef.current = path;
         initialSelectionRef.current = {
           rows: nextSelectedRows,
         };
         return;
       }
 
-      const selection = EditorUtil.getSelectionFromPathProperties({
+      const selection = SequenceEditorUtil.getSelectionFromPathProperties({
         endPath: path,
         startPath: path,
       });
@@ -1064,6 +1201,7 @@ export const SequenceEditor = () => {
       }
       event.preventDefault();
       selectionDragRef.current = path;
+      selectionAnchorRef.current = path;
       selectionSubject.next(selection);
       initialSelectionRef.current = selection;
       return;
@@ -1103,7 +1241,7 @@ export const SequenceEditor = () => {
         return;
       }
 
-      const path = EditorUtil.getPathPropertiesFromCanvas({
+      const path = SequenceEditorUtil.getPathPropertiesFromCanvas({
         canvas,
         devicePixelRatio: currentDevicePixelRatio,
         editorAssembly,
@@ -1113,7 +1251,7 @@ export const SequenceEditor = () => {
         return;
       }
 
-      const selection = EditorUtil.getSelectionFromPathProperties({
+      const selection = SequenceEditorUtil.getSelectionFromPathProperties({
         endPath: path,
         startPath: selectionStart,
       });
@@ -1129,7 +1267,7 @@ export const SequenceEditor = () => {
       return;
     }
 
-    const path = EditorUtil.getPathPropertiesFromCanvas({
+    const path = SequenceEditorUtil.getPathPropertiesFromCanvas({
       canvas,
       devicePixelRatio: currentDevicePixelRatio,
       editorAssembly,
@@ -1142,6 +1280,8 @@ export const SequenceEditor = () => {
 
     if (path.type === EDITOR_PATH_PROPERTIES_TYPE.DIVIDER) {
       containerElement.style.cursor = 'col-resize';
+    } else if (path.type === EDITOR_PATH_PROPERTIES_TYPE.REFERENCE_ROW_BUTTON) {
+      containerElement.style.cursor = 'pointer';
     } else {
       containerElement.style.cursor = 'default';
     }
@@ -1153,7 +1293,7 @@ export const SequenceEditor = () => {
   }, []);
 
   const onGotoPosition = useCallback((x: null | number, y: null | number) => {
-    EditorUtil.scrollToPosition({
+    SequenceEditorUtil.scrollToPosition({
       geometry: geometrySubject.data,
       scrollContainer: scrollContainerRef.current,
       x,

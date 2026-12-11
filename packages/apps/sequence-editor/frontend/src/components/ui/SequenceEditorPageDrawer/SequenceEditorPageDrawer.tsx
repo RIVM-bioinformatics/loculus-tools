@@ -34,7 +34,11 @@ import type {
   AminoAcidPalette,
   NucleotidePalette,
 } from '../../../models/palette.models';
-import { CUSTOM_PALETTE_NAME } from '../../../models/palette.models';
+import {
+  AminoAcidSymbol,
+  CUSTOM_PALETTE_NAME,
+  NucleotideSymbol,
+} from '../../../models/palette.models';
 import { PaletteUtil } from '../../../utils/PaletteUtil';
 
 import { SequenceEditorPageDrawerColorForm } from './SequenceEditorPageDrawerColorForm';
@@ -43,6 +47,16 @@ enum ACCORDIONS {
   COLORS = 'COLORS',
   METADATA = 'METADATA',
 }
+
+const parseNucleotidePalette = (value: unknown) => PaletteUtil.parseNucleotidePalette(
+  value,
+  ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE.paletteColors[NucleotideSymbol.NO_DIFF],
+);
+
+const parseAminoAcidPalette = (value: unknown) => PaletteUtil.parseAminoAcidPalette(
+  value,
+  ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF],
+);
 
 export const SequenceEditorPageDrawer = () => {
   const parsedMetadata = useStore(sequenceEditorStore, (state) => state.parsedMetadata);
@@ -157,7 +171,7 @@ export const SequenceEditorPageDrawer = () => {
               label={'Nucleotide colors'}
               onPaletteChange={onNucleotidePaletteChange}
               palettes={nucleotidePalettes}
-              parsePalette={PaletteUtil.parseNucleotidePalette}
+              parsePalette={parseNucleotidePalette}
               symbolLabels={NUCLEOTIDE_SYMBOL_LABELS}
               symbols={NUCLEOTIDE_SYMBOLS}
             />
@@ -168,7 +182,7 @@ export const SequenceEditorPageDrawer = () => {
               label={'Amino-acid colors'}
               onPaletteChange={onAminoAcidPaletteChange}
               palettes={aminoAcidPalettes}
-              parsePalette={PaletteUtil.parseAminoAcidPalette}
+              parsePalette={parseAminoAcidPalette}
               symbolLabels={AMINO_ACID_SYMBOL_LABELS}
               symbols={AMINO_ACID_SYMBOLS}
             />

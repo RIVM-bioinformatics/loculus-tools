@@ -3,71 +3,78 @@ import type {
   MetadataRecord,
 } from '../../models/metadata.models';
 
+const PRIORITIZED_COLUMN_NAMES = [
+  'displayname',
+  'accessionversion',
+  'accession',
+  'sampleid',
+  'sample_id',
+  'id',
+  'strain',
+  'isolate',
+  'submissionid',
+  'name',
+];
+
+const isHigherPriorityColumn = (candidate: string, current: string): boolean => {
+  const candidatePriority = PRIORITIZED_COLUMN_NAMES.indexOf(candidate.toLowerCase());
+  const currentPriority = PRIORITIZED_COLUMN_NAMES.indexOf(current.toLowerCase());
+  return candidatePriority !== -1 && (currentPriority === -1 || candidatePriority < currentPriority);
+};
+
+const getFallbackColumn = (columns: string[]): null | string => {
+  for (const priority of PRIORITIZED_COLUMN_NAMES) {
+    const column = columns.find((candidate) => candidate.toLowerCase() === priority);
+    if (column) {
+      return column;
+    }
+  }
+  return columns[0] ?? null;
+};
+
+const findMostMatchingColumn = (
+  columns: string[],
+  recordsByColumn: Record<string, Record<string, MetadataRecord>>,
+  matchCounts: Record<string, number>,
+): null | string => {
+  let bestColumn: null | string = null;
+  let maxMatches = -1;
+
+  for (const column of columns) {
+    if (!recordsByColumn[column]) {
+      continue;
+    }
+
+    const count = matchCounts[column];
+    if (count > maxMatches) {
+      maxMatches = count;
+      bestColumn = column;
+      continue;
+    }
+
+    if (count === maxMatches && count > 0 && bestColumn && isHigherPriorityColumn(column, bestColumn)) {
+      bestColumn = column;
+    }
+  }
+
+  return maxMatches > 0 ? bestColumn : getFallbackColumn(columns);
+};
+
 export class MetaDataUtil {
   /**
    * Compute the best matching metadata column for the given FASTA sequence IDs.
    */
-  public static findBestMatchingColumn = (
+  public static readonly findBestMatchingColumn = (
     columns: string[],
     recordsByColumn: Record<string, Record<string, MetadataRecord>>,
     fastaIds: string[],
   ): { bestColumn: null | string; matchCounts: Record<string, number> } => {
     const matchCounts = MetaDataUtil.getMatchCounts(columns, recordsByColumn, fastaIds);
-    let bestColumn: null | string = null;
-    let maxMatches = -1;
-
     if (!columns || !recordsByColumn || !fastaIds || fastaIds.length === 0) {
       return { bestColumn: null, matchCounts: {} };
     }
 
-    const prioritizedKeys = [
-      'displayname',
-      'accessionversion',
-      'accession',
-      'sampleid',
-      'sample_id',
-      'id',
-      'strain',
-      'isolate',
-      'submissionid',
-      'name',
-    ];
-
-    for (const col of columns) {
-      const colDict = recordsByColumn[col];
-      if (!colDict) {
-        continue;
-      }
-
-      const count = matchCounts[col];
-
-      if (count > maxMatches) {
-        maxMatches = count;
-        bestColumn = col;
-      } else if (count === maxMatches && count > 0 && bestColumn) {
-        // Tie-breaker: prioritize standard ID column names
-        const currentPriority = prioritizedKeys.indexOf(bestColumn.toLowerCase());
-        const newPriority = prioritizedKeys.indexOf(col.toLowerCase());
-        if (newPriority !== -1 && (currentPriority === -1 || newPriority < currentPriority)) {
-          bestColumn = col;
-        }
-      }
-    }
-
-    if (maxMatches <= 0) {
-      // If no matches, default to highest priority known ID column if available
-      for (const pKey of prioritizedKeys) {
-        const found = columns.find((c) => c.toLowerCase() === pKey);
-        if (found) {
-          bestColumn = found;
-          break;
-        }
-      }
-      if (!bestColumn && columns.length > 0) {
-        bestColumn = columns[0];
-      }
-    }
-
+    const bestColumn = findMostMatchingColumn(columns, recordsByColumn, matchCounts);
     return { bestColumn, matchCounts };
   };
 
@@ -120,7 +127,7 @@ export class MetaDataUtil {
   /**
    * Count FASTA sequence ID matches for each metadata column.
    */
-  public static getMatchCounts = (
+  public static readonly getMatchCounts = (
     columns: string[],
     recordsByColumn: Record<string, Record<string, MetadataRecord>>,
     fastaIds: string[],

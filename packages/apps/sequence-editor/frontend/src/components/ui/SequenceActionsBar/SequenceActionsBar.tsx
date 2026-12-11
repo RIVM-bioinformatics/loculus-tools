@@ -6,6 +6,7 @@ import {
   FormControl,
   FormLabel,
 } from '@mui/material';
+import DifferenceIcon from '@mui/icons-material/Difference';
 import { useCallback } from 'react';
 import { useStore } from 'zustand';
 
@@ -16,6 +17,9 @@ const readingFrames = [1, 2, 3] as const;
 
 
 export const SequenceActionsBar = () => {
+  const isDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.isDiffHighlightingEnabled);
+  const setIsDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.setIsDiffHighlightingEnabled);
+  const setReadingMode = useStore(sequenceEditorStore, (state) => state.setReadingMode);
   const readingMode = useStore(sequenceEditorStore, (state) => state.readingMode);
   const readingFrame = useStore(sequenceEditorStore, (state) => state.readingFrame ?? 1);
 
@@ -27,8 +31,12 @@ export const SequenceActionsBar = () => {
   const onReadingFrameThreeClick = useCallback(() => onReadingFrameChange(3), [onReadingFrameChange]);
 
   const onReadingModeChange = useCallback((newReadingMode: READING_MODE) => {
-    sequenceEditorStore.setState({ readingMode: newReadingMode });
-  }, []);
+    setReadingMode(newReadingMode);
+  }, [setReadingMode]);
+
+  const onDiffHighlightingButtonClick = useCallback(() => {
+    setIsDiffHighlightingEnabled(!isDiffHighlightingEnabled);
+  }, [isDiffHighlightingEnabled, setIsDiffHighlightingEnabled]);
 
   return (
     <Box
@@ -96,6 +104,24 @@ export const SequenceActionsBar = () => {
           </Button>
         </ButtonGroup>
       </FormControl>
+      {(readingMode === READING_MODE.NUCLEOTIDE || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) && (
+        <>
+          <Divider
+            flexItem
+            orientation={'vertical'}
+            variant={'middle'}
+          />
+          <Button
+            aria-pressed={isDiffHighlightingEnabled}
+            onClick={onDiffHighlightingButtonClick}
+            size={'small'}
+            startIcon={<DifferenceIcon fontSize={'small'} />}
+            variant={isDiffHighlightingEnabled ? 'contained' : 'outlined'}
+          >
+            {'Show differences'}
+          </Button>
+        </>
+      )}
       {readingMode !== READING_MODE.NUCLEOTIDE && (
         <>
           <Divider

@@ -178,9 +178,9 @@
       "types": "./src/theme/demoTheme/index.ts",
       "import": "./src/theme/demoTheme/index.ts"
     },
-    "./utils/EditorUtil": {
-      "types": "./src/utils/EditorUtil/index.ts",
-      "import": "./src/utils/EditorUtil/index.ts"
+    "./utils/SequenceEditorUtil": {
+      "types": "./src/utils/SequenceEditorUtil/index.ts",
+      "import": "./src/utils/SequenceEditorUtil/index.ts"
     },
     "./utils/EngineErrorUtil": {
       "types": "./src/utils/EngineErrorUtil/index.ts",
@@ -289,9 +289,9 @@
         "types": "./dist/theme/demoTheme/index.d.ts",
         "import": "./dist/theme/demoTheme/index.js"
       },
-      "./utils/EditorUtil": {
-        "types": "./dist/utils/EditorUtil/index.d.ts",
-        "import": "./dist/utils/EditorUtil/index.js"
+      "./utils/SequenceEditorUtil": {
+        "types": "./dist/utils/SequenceEditorUtil/index.d.ts",
+        "import": "./dist/utils/SequenceEditorUtil/index.js"
       },
       "./utils/EngineErrorUtil": {
         "types": "./dist/utils/EngineErrorUtil/index.d.ts",

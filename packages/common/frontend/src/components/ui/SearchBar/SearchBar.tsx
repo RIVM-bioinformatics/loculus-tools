@@ -63,7 +63,7 @@ export const SearchBar = (inProps: SearchBarProps) => {
     ...{
       buttonColor: theme.palette.primary.main,
     } satisfies SearchBarTheme,
-    ...(theme.components?.RivmLoculusToolsCommonFrontendSearchBar ?? {}),
+    ...theme.components?.RivmLoculusToolsCommonFrontendSearchBar,
   }), [theme]);
 
 

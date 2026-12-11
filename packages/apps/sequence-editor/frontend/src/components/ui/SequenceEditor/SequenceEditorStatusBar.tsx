@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { useStore } from 'zustand';
 
 import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
-import { EditorUtil } from '../../../utils/EditorUtil';
+import { SequenceEditorUtil } from '../../../utils/SequenceEditorUtil';
 
 export const SequenceEditorStatusBar = () => {
   const theme = useTheme();
@@ -18,7 +18,7 @@ export const SequenceEditorStatusBar = () => {
   const selection = useStore(sequenceEditorStore, (state) => state.selection);
 
   const normalizedSelection = useMemo(
-    () => EditorUtil.getStatusBarSelectionStats(selection, engineMeta),
+    () => SequenceEditorUtil.getStatusBarSelectionStats(selection, engineMeta),
     [engineMeta, selection],
   );
 

@@ -11,6 +11,7 @@ export enum EDITOR_PATH_PROPERTIES_TYPE {
   CELL = 'CELL',
   DIVIDER = 'DIVIDER',
   LABEL = 'LABEL',
+  REFERENCE_ROW_BUTTON = 'REFERENCE_ROW_BUTTON',
   RULER = 'RULER',
 }
 
@@ -70,6 +71,9 @@ export type EditorPathProperties = {
 } | {
   row: number;
   type: EDITOR_PATH_PROPERTIES_TYPE.LABEL;
+} | {
+  row: number;
+  type: EDITOR_PATH_PROPERTIES_TYPE.REFERENCE_ROW_BUTTON;
 } | {
   type: EDITOR_PATH_PROPERTIES_TYPE.DIVIDER;
 };
@@ -234,6 +238,7 @@ export type GridRangeWithRowNames = {
 };
 
 export type GridRangeWithViewportResults = {
+  diffHighlightingReferenceRowResult?: EngineViewportResult;
   range: GridRange;
   viewportResult: EngineViewportResult;
 };

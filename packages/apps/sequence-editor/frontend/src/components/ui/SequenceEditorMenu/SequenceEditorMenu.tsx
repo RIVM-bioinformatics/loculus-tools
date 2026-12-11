@@ -3,6 +3,7 @@ import { NestedDropdown } from '@gen-epix/ui-core-components/components/NestedMe
 import { container } from 'tsyringe';
 import { useMemo } from 'react';
 import { Box } from '@mui/material';
+import { useStore } from 'zustand';
 import {
   KeyboardArrowDown,
   KeyboardArrowLeft,
@@ -20,6 +21,8 @@ import type { KeyboardModifier } from '@gen-epix/ui-core/classes/services/Keyboa
 
 import { SequenceEditorEventBusService } from '../../../classes/services/SequenceEditorEventBusService';
 import { KEYBOARD_SHORTCUTS } from '../../../constants';
+import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
+import { SequenceEditorUtil } from '../../../utils/SequenceEditorUtil';
 
 type ShortcutKey = {
   icon?: ComponentType<SvgIconProps>;
@@ -49,10 +52,10 @@ const CODE_KEYS = new Map<string, ShortcutKey>([
   ['Delete', { label: 'Delete' }],
   ['End', { label: 'End' }],
   ['Home', { label: 'Home' }],
-  ['KeyZ', { label: 'Z' }],
   ['KeyC', { label: 'C' }],
   ['KeyG', { label: 'G' }],
   ['KeyV', { label: 'V' }],
+  ['KeyZ', { label: 'Z' }],
   ['Minus', { label: '-' }],
   ['PageDown', { label: 'Page down' }],
   ['PageUp', { label: 'Page up' }],
@@ -154,6 +157,8 @@ const createOsSpecificShortcutItems = (...shortcuts: Shortcut[]): MenuItemData[]
   .map(shortcut => createShortcutItem(shortcut));
 
 export const SequenceEditorMenu = () => {
+  const selection = useStore(sequenceEditorStore, (state) => state.selection);
+  const selectedRow = SequenceEditorUtil.getSingleSelectedRow(selection);
   const subItemSx = useMemo<SxProps>(() => ({
     width: '350px',
   }), []);
@@ -196,7 +201,16 @@ export const SequenceEditorMenu = () => {
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowUp),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowDown),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToStart),
-          createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToEnd),
+          createShortcutItem(KEYBOARD_SHORTCUTS.moveRowToEnd, true),
+          {
+            callback: () => {
+              if (selectedRow !== undefined) {
+                sequenceEditorStore.getState().setDiffHighlightingReferenceRow(selectedRow);
+              }
+            },
+            disabled: selectedRow === undefined,
+            label: 'Set as reference',
+          },
         ],
         label: 'Selection',
       },
@@ -225,7 +239,7 @@ export const SequenceEditorMenu = () => {
         label: 'Align',
       },
     ] satisfies MenuItemData[]).map(x => x.items ? { ...x, items: x.items.map(item => ({ ...item, sx: subItemSx })) } : x);
-  }, [subItemSx]);
+  }, [selectedRow, subItemSx]);
 
   return (
     <Box

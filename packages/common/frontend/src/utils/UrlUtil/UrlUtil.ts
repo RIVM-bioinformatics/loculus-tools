@@ -13,7 +13,7 @@ export class UrlUtil {
   public static fastaLabelFromUrl(url: string): string {
     try {
       const urlObject = new URL(url);
-      const segment = urlObject.pathname.split('/').filter(Boolean).pop();
+      const segment = urlObject.pathname.split('/').findLast((part) => part.length > 0);
       if (segment) {
         return decodeURIComponent(segment);
       }
@@ -26,7 +26,7 @@ export class UrlUtil {
   public static getBaseURLWithPath(): string {
     const url = new URL(container.resolve(WindowService).window.location.href);
     if (url.pathname) {
-      return `${url.protocol}//${url.host}/${url.pathname.split('/').filter(Boolean).shift()}`;
+      return `${url.protocol}//${url.host}/${url.pathname.split('/').find((part) => part.length > 0)}`;
     }
     return `${url.protocol}//${url.host}`;
   }

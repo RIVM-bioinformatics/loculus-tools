@@ -480,7 +480,7 @@ fn parse_fasta_records(
     Ok((staged_names, staged_sequences))
 }
 
-pub fn get_aminoacid_codon_overlay(
+pub fn get_amino_acid_codon_overlay(
     reading_frame: u8,
     nucleotide_sequences: &[Vec<u8>],
     alignment_width: usize,
@@ -519,7 +519,7 @@ pub fn get_aminoacid_codon_overlay(
         amino_acid_codon_overlay_per_seq.resize(alignment_width, b' ');
         amino_acid_codon_overlay.push(amino_acid_codon_overlay_per_seq);
     }
-    Ok(amino_acid_codon_overlay)
+    return Ok(amino_acid_codon_overlay)
 }
 
 #[wasm_bindgen]
@@ -745,7 +745,7 @@ impl MsaEngine {
         }
 
         let overlay = include_translation_map.then(|| {
-            get_aminoacid_codon_overlay(
+            get_amino_acid_codon_overlay(
                 reading_frame,
                 &self.nucleotide_sequences,
                 self.alignment_width,
@@ -1049,7 +1049,7 @@ impl MsaEngine {
         for amino_acid_sequence in &mut amino_acid_sequences {
             amino_acid_sequence.resize(alignment_width, b' ');
         }
-        amino_acid_sequences
+        return amino_acid_sequences
     }
 
     #[wasm_bindgen]
@@ -1069,7 +1069,12 @@ impl MsaEngine {
                 Self::get_amino_acid_sequences(reading_frame, &self.nucleotide_sequences);
             self.reading_frame = Some(reading_frame);
         }
-        Ok(js_sys::Uint8Array::from(
+
+        if self.aminoacid_sequences.is_empty() {
+            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+        }
+
+        return Ok(js_sys::Uint8Array::from(
             self.aminoacid_sequences.concat().as_slice(),
         ))
     }

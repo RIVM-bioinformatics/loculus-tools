@@ -41,6 +41,7 @@ export const PhylogenyTreeView = ({ newick }: PhylogenyTreeViewProps) => {
   const showBranchLengths = useStore(phylogenyViewerStore, (state) => state.showBranchLengths);
   const showLeafLabels = useStore(phylogenyViewerStore, (state) => state.showLeafLabels);
   const showScaleBar = useStore(phylogenyViewerStore, (state) => state.showScaleBar);
+  const collapsedLeaveNodesSubject = useMemo(() => new Subject<string[]>([]), []);
 
   const [treeCanvas, setTreeCanvas] = useState<HTMLCanvasElement | null>(null);
 
@@ -203,6 +204,7 @@ export const PhylogenyTreeView = ({ newick }: PhylogenyTreeViewProps) => {
       <PhylogeneticTree
         ancestorDotRadius={TREE_CONFIG.TREE_ANCESTOR_DOT_RADIUS}
         ariaLabel={'Phylogenetic tree visualization'}
+        collapsedLeaveNodesSubject={collapsedLeaveNodesSubject}
         getLeafLabel={getLeafLabel}
         headerHeight={showScaleBar ? TREE_CONFIG.TREE_HEADER_HEIGHT : 0}
         highlightedNodeNamesSubject={highlightedNodeNamesSubject}
@@ -230,7 +232,9 @@ export const PhylogenyTreeView = ({ newick }: PhylogenyTreeViewProps) => {
         treePadding={TREE_CONFIG.TREE_PADDING}
       />
       {/* Draggable Tooltip */}
-      <PhylogenyTreeViewDraggableNodeTooltip />
+      <PhylogenyTreeViewDraggableNodeTooltip
+        collapsedLeaveNodesSubject={collapsedLeaveNodesSubject}
+      />
     </Box>
   );
 };

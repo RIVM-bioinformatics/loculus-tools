@@ -50,8 +50,9 @@ export interface UseFastaDataTransferProps {
  *
  * With `onDataReceived`, the hook reads and removes the private channel parameter from the
  * current URL, registers receive listeners, and announces readiness through BroadcastChannel
- * and, when available, `window.opener`. Window messages are accepted only from an allowed
- * origin and the opener; BroadcastChannel messages use the per-transfer channel name.
+ * and, when allowed origins are configured, `window.opener`. Window messages are accepted
+ * only from an allowed origin and the opener; BroadcastChannel messages use the per-transfer
+ * channel name.
  *
  * The returned sender opens the target before awaiting `loadData`, preserving browser user
  * activation. It uses BroadcastChannel when the target is same-origin and that API is
@@ -151,7 +152,13 @@ export const useFastaDataTransfer = ({
       broadcastChannel.postMessage({ type: DATA_RECEIVER_READY_MESSAGE_TYPE });
     }
     const openerWindow = window.opener as null | Window;
-    openerWindow?.postMessage({ type: DATA_RECEIVER_READY_MESSAGE_TYPE }, '*');
+    const targetOrigins = allowedPostMessageOrigins?.filter((origin) => origin !== '*') ?? [];
+    if (openerWindow && targetOrigins.length === 0) {
+      console.warn(`Cannot notify the opener: configure exact origins in 'config.allowedPostMessageOrigins'.`);
+    }
+    for (const targetOrigin of targetOrigins) {
+      openerWindow?.postMessage({ type: DATA_RECEIVER_READY_MESSAGE_TYPE }, targetOrigin);
+    }
 
     return () => {
       window.removeEventListener('message', handleWindowMessage);

@@ -36,7 +36,7 @@ export const PageCommonHeader = (inProps: PageCommonHeaderProps) => {
       backgroundColor: theme.palette.primary.main,
       color: theme.palette.primary.contrastText,
     } satisfies PageCommonHeaderTheme,
-    ...(theme.components?.RivmLoculusToolsCommonFrontendPageCommonHeader ?? {}),
+    ...theme.components?.RivmLoculusToolsCommonFrontendPageCommonHeader,
   }), [theme]);
 
 

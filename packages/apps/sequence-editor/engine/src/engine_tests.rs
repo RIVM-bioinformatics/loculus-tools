@@ -1108,19 +1108,39 @@ fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
 
 #[test]
 fn translated_sequences_have_fixed_width_for_all_reading_frames() {
-    let sequences = [b"ATGAAA".to_vec(), b"ATG".to_vec(), b"".to_vec(), b"A".to_vec()];
+    let sequences = [
+        b"ATGAAA".to_vec(),
+        b"ATG".to_vec(),
+        b"".to_vec(),
+        b"A".to_vec(),
+    ];
 
     assert_eq!(
         MsaEngine::get_amino_acid_sequences(1, &sequences),
-        [b"MK".to_vec(), b"M ".to_vec(), b"  ".to_vec(), b"X ".to_vec()]
+        [
+            b"MK".to_vec(),
+            b"M ".to_vec(),
+            b"  ".to_vec(),
+            b"X ".to_vec()
+        ]
     );
     assert_eq!(
         MsaEngine::get_amino_acid_sequences(2, &sequences),
-        [b"X*X".to_vec(), b"XX ".to_vec(), b"   ".to_vec(), b"X  ".to_vec()]
+        [
+            b"X*X".to_vec(),
+            b"XX ".to_vec(),
+            b"   ".to_vec(),
+            b"X  ".to_vec()
+        ]
     );
     assert_eq!(
         MsaEngine::get_amino_acid_sequences(3, &sequences),
-        [b"XEX".to_vec(), b"XX ".to_vec(), b"   ".to_vec(), b"X  ".to_vec()]
+        [
+            b"XEX".to_vec(),
+            b"XX ".to_vec(),
+            b"   ".to_vec(),
+            b"X  ".to_vec()
+        ]
     );
 }
 

@@ -519,7 +519,7 @@ pub fn get_amino_acid_codon_overlay(
         amino_acid_codon_overlay_per_seq.resize(alignment_width, b' ');
         amino_acid_codon_overlay.push(amino_acid_codon_overlay_per_seq);
     }
-    return Ok(amino_acid_codon_overlay)
+    Ok(amino_acid_codon_overlay)
 }
 
 #[wasm_bindgen]
@@ -1041,15 +1041,11 @@ impl MsaEngine {
             amino_acid_sequences.push(amino_acid_sequence);
         }
 
-        let alignment_width = amino_acid_sequences
-            .iter()
-            .map(Vec::len)
-            .max()
-            .unwrap_or(0);
+        let alignment_width = amino_acid_sequences.iter().map(Vec::len).max().unwrap_or(0);
         for amino_acid_sequence in &mut amino_acid_sequences {
             amino_acid_sequence.resize(alignment_width, b' ');
         }
-        return amino_acid_sequences
+        amino_acid_sequences
     }
 
     #[wasm_bindgen]
@@ -1062,9 +1058,7 @@ impl MsaEngine {
                 "Reading frame must be 1, 2, or 3",
             ));
         }
-        if self.aminoacid_sequences.is_empty()
-            || self.reading_frame != Some(reading_frame)
-        {
+        if self.aminoacid_sequences.is_empty() || self.reading_frame != Some(reading_frame) {
             self.aminoacid_sequences =
                 Self::get_amino_acid_sequences(reading_frame, &self.nucleotide_sequences);
             self.reading_frame = Some(reading_frame);
@@ -1074,7 +1068,7 @@ impl MsaEngine {
             return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
         }
 
-        return Ok(js_sys::Uint8Array::from(
+        Ok(js_sys::Uint8Array::from(
             self.aminoacid_sequences.concat().as_slice(),
         ))
     }

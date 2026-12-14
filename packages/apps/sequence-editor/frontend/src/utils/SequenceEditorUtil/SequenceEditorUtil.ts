@@ -1325,7 +1325,7 @@ export class SequenceEditorUtil {
     let cellBackground = colors.background;
     if (colorByte === undefined) {
       cellBackground = '#e9eef2';
-    } else if (label === ' ') {
+    } else if (colorByte === ' '.charCodeAt(0)) {
       cellBackground = '#f7f8f9';
     }
     let cellForeground = colors.foreground;

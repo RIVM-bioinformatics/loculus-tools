@@ -238,6 +238,93 @@ describe('SequenceEditorUtil.drawCanvas reference-row controls', () => {
   });
 });
 
+describe('SequenceEditorUtil.drawCanvas amino-acid padding', () => {
+  it('renders every padded amino-acid cell with the blank-cell background', () => {
+    class MockPath2D {
+      public closePath = vi.fn();
+      public rect = vi.fn();
+    }
+
+    vi.stubGlobal('Path2D', MockPath2D);
+    let fillStyle = '';
+    const cellBackgrounds: string[] = [];
+    const context = {
+      arc: vi.fn(),
+      beginPath: vi.fn(),
+      clearRect: vi.fn(),
+      clip: vi.fn(),
+      fill: vi.fn(),
+      fillRect: vi.fn((x: number, y: number) => {
+        if (y === DEFAULT_GRID_GEOMETRY.rulerHeight && x >= 304) {
+          cellBackgrounds.push(fillStyle);
+        }
+      }),
+      get fillStyle() {
+        return fillStyle;
+      },
+      set fillStyle(value: string) {
+        fillStyle = value;
+      },
+      fillText: vi.fn(),
+      lineTo: vi.fn(),
+      measureText: vi.fn(() => ({ width: 0 })),
+      moveTo: vi.fn(),
+      rect: vi.fn(),
+      restore: vi.fn(),
+      save: vi.fn(),
+      setTransform: vi.fn(),
+      stroke: vi.fn(),
+      translate: vi.fn(),
+    };
+    const canvasElement = {
+      getContext: () => context,
+      height: 100,
+      width: 400,
+    } as unknown as HTMLCanvasElement;
+
+    SequenceEditorUtil.drawCanvas({
+      aminoAcidPalette: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE,
+      canvasElement,
+      devicePixelRatio: 1,
+      geometry: DEFAULT_GRID_GEOMETRY,
+      meta: {
+        alignmentWidth: 5,
+        redoDepth: 0,
+        revision: 0,
+        sequenceCount: 1,
+        undoDepth: 0,
+      },
+      nucleotidePalette: ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
+      readingMode: READING_MODE.AMINO_ACIDS,
+      rowNames: ['sequence'],
+      rowNamesStartRow: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      searchResult: null,
+      searchResultHighlightedIndex: null,
+      selection: null,
+      viewport: {
+        aminoAcidCodonOverlay: new Uint8Array([...'MMM  '].map((character) => character.charCodeAt(0))),
+        bytes: new Uint8Array([...'ATG  '].map((character) => character.charCodeAt(0))),
+        cols: 5,
+        rows: 1,
+        startCol: 0,
+        startRow: 0,
+      },
+      viewportHeight: 100,
+      viewportWidth: 400,
+    });
+
+    expect(cellBackgrounds).toEqual([
+      '#0F549B',
+      '#0F549B',
+      '#0F549B',
+      '#f7f8f9',
+      '#f7f8f9',
+    ]);
+  });
+});
+
 describe('SequenceEditorUtil.getPostDeleteRowsSelection', () => {
   it('selects the rows that move into the deleted selection block', () => {
     expect(SequenceEditorUtil.getPostDeleteRowsSelection({ rows: [1, 3] }, 5)).toEqual({ rows: [1, 2] });

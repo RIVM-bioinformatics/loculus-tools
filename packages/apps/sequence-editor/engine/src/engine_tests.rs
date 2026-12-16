@@ -1061,7 +1061,7 @@ fn move_horizontal_skips_short_rows_in_ragged_alignment() {
 #[test]
 fn codon_overlay_check_sequence_lengths() {
     let sequences = [b"AATGGT".to_vec(), b"A".to_vec(), Vec::new()];
-    let overlay = get_amino_acid_codon_overlay(1, &sequences, 6).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 6).unwrap();
 
     assert_eq!(
         overlay,
@@ -1070,11 +1070,15 @@ fn codon_overlay_check_sequence_lengths() {
 }
 
 #[test]
-fn codon_overlay_check_invalid_reading_frame() {
+fn translate_invalid_reading_frame_returns_structured_error() {
     for frame in [0, 5] {
-        let err = get_amino_acid_codon_overlay(frame, &[b"ATG".to_vec()], 3).unwrap_err();
+        let err: StructuredEngineError = TranslateError::InvalidReadingFrame { frame }.into();
         assert_eq!(err.code, "InvalidReadingFrame");
-        assert_eq!(err.context.unwrap().frame, Some(frame));
+        assert_eq!(
+            err.message,
+            format!("Invalid reading frame {frame}; expected frame 1, 2, or 3")
+        );
+        assert_eq!(err.context.as_ref().unwrap().frame, Some(frame));
     }
 }
 
@@ -1082,15 +1086,15 @@ fn codon_overlay_check_invalid_reading_frame() {
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
     assert_eq!(
-        get_amino_acid_codon_overlay(1, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 5).unwrap(),
         [b"MMMXX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_amino_acid_codon_overlay(2, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(2, &sequences, 5).unwrap(),
         [b"XCCCX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_amino_acid_codon_overlay(3, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(3, &sequences, 5).unwrap(),
         [b"XXVVV".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
 }
@@ -1099,7 +1103,7 @@ fn codon_overlay_check_reading_frame_offset() {
 fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
     let sequences = [b"ATG".to_vec(), b"A".to_vec(), Vec::new()];
     let alignment_width = 3;
-    let overlay = get_amino_acid_codon_overlay(1, &sequences, alignment_width).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, alignment_width).unwrap();
     let flattened = overlay.concat();
 
     assert_eq!(flattened.len(), sequences.len() * alignment_width);

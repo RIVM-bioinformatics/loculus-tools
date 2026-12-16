@@ -12,6 +12,24 @@ import type {
   ViewportBounds,
 } from '../../../models/editor.models';
 
+const codonOverlay = (engine: MsaEngine, readingFrame: number): Uint8Array => {
+  if (!Number.isInteger(readingFrame) || readingFrame < 1 || readingFrame > 3) {
+    throw new RangeError('Expected reading frame 1, 2, or 3');
+  }
+  return engine.codon_overlay(readingFrame);
+};
+
+const getAminoAcidCodonOverlay = (engine: MsaEngine, readingFrame: number): Uint8Array => {
+  const overlay = codonOverlay(engine, readingFrame);
+  const expectedByteLength = engine.get_sequence_count() * engine.get_alignment_width();
+  if (overlay.byteLength !== expectedByteLength) {
+    throw new Error(
+      `Codon overlay returned ${overlay.byteLength} bytes; expected ${expectedByteLength}`,
+    );
+  }
+  return overlay;
+};
+
 /**
  * MSA engine Web Worker.
  *
@@ -215,6 +233,8 @@ export class EngineWorker implements EngineWorkerApi {
       throw new RangeError('Expected reading frame 1, 2, or 3');
     }
 
+    engine.set_include_codon_map(false);
+    engine.set_include_translation_map(true);
     const translatedBytes = engine.translate(readingFrame);
     const sequenceCount = engine.get_sequence_count();
     const nucleotideAlignmentWidth = engine.get_alignment_width();
@@ -271,22 +291,21 @@ export class EngineWorker implements EngineWorkerApi {
       throw new RangeError('Expected overlay reading frame 1, 2, or 3');
     }
 
-    const viewportResult: readonly unknown[] = engine.update_viewport(
+    engine.set_include_translation_map(false);
+    engine.set_include_codon_map(overlayReadingFrame !== undefined);
+    const bytes = engine.update_viewport(
       bounds.startRow,
       bounds.endRow,
       bounds.startCol,
       bounds.endCol,
-      overlayReadingFrame !== undefined,
-      overlayReadingFrame ?? 1,
     );
-    const [bytes, overlayBytes] = viewportResult;
-    if (!(bytes instanceof Uint8Array) || !(overlayBytes instanceof Uint8Array)) {
-      throw new TypeError('Expected two Uint8Arrays from the viewport engine');
+    if (!(bytes instanceof Uint8Array)) {
+      throw new TypeError('Expected a Uint8Array from the viewport engine');
     }
 
     const viewport = this.buildViewportResult(bytes, bounds);
-    if (overlayReadingFrame !== undefined) {
-      viewport.aminoAcidCodonOverlay = overlayBytes;
+    if (engine.get_include_codon_map() && overlayReadingFrame !== undefined) {
+      viewport.aminoAcidCodonOverlay = getAminoAcidCodonOverlay(engine, overlayReadingFrame);
     }
     return viewport;
   }

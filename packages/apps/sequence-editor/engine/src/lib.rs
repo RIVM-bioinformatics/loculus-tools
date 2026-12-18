@@ -709,105 +709,13 @@ impl MsaEngine {
         // Actual viewport extraction logic
         for r in start_row..=row_end {
             if let Some(seq) = self.nucleotide_sequences.get(r) {
-                let seq_cols = if start_col < seq.len() {
-                    (seq.len() - start_col).min(cols)
-                } else {
-                    0
-                };
-                if seq_cols > 0 {
-                    self.viewport_buffer
-                        .extend_from_slice(&seq[start_col..][..seq_cols]);
-                }
-                // Pad the remainder of the row with spaces.
+                let row_start = self.viewport_buffer.len();
+                self.viewport_buffer.extend_from_slice(&seq[..]);
                 self.viewport_buffer
-                    .resize(self.viewport_buffer.len() + cols - seq_cols, b' ');
+                    .resize(row_start + self.alignment_width, b' ');
             }
         }
         js_sys::Uint8Array::from(&self.viewport_buffer[..])
-    }
-
-    /// Extract a windowed slice and write it directly into a caller-provided
-    /// buffer (e.g. a `SharedArrayBuffer` view). Returns the number of bytes
-    /// written, or 0 if the slice is empty or out of range.
-    ///
-    /// This is the zero-copy-across-boundary path: the worker passes a
-    /// `Uint8Array` view backed by a `SharedArrayBuffer` that the main thread
-    /// also holds. The WASM engine writes into it via a single `memcpy` per
-    /// row, and the main thread reads the same memory directly. There is no
-    /// `postMessage` transfer of binary data, structured clone, or `ArrayBuffer.slice`.
-    ///
-    /// `out` must be at least as large as the worst-case slice
-    /// (`(end_row - start_row + 1) * (end_col - start_col + 1)` bytes).
-    #[wasm_bindgen]
-    pub fn update_viewport_into(
-        &mut self,
-        start_row: usize,
-        end_row: usize,
-        start_col: usize,
-        end_col: usize,
-        out: &mut [u8],
-    ) -> usize {
-        let mut written = 0;
-
-        if self.nucleotide_sequences.is_empty() {
-            return 0;
-        }
-        let row_end = end_row.min(self.nucleotide_sequences.len() - 1);
-        if start_row > row_end {
-            return 0;
-        }
-        // If the start column is greater than the end column, return 0.
-        if start_col > end_col {
-            return 0;
-        }
-
-        // Compute the number of rows and columns in the requested slice, checking for overflow.
-        let rows = match inclusive_range_len(start_row, row_end) {
-            Some(rows) => rows,
-            None => return 0,
-        };
-
-        // Fixed column stride: every row contributes exactly this many bytes.
-        let cols = match inclusive_range_len(start_col, end_col) {
-            Some(cols) => cols,
-            None => return 0,
-        };
-
-        // Check that the total byte length does not exceed the maximum allowed for the viewport buffer.
-        match rows.checked_mul(cols) {
-            Some(byte_len) if byte_len <= MAX_VIEWPORT_BYTES => {}
-            _ => return 0,
-        }
-
-        // Actual viewport extraction logic
-        for r in start_row..=row_end {
-            let remaining = match out.len().checked_sub(written) {
-                Some(remaining) => remaining,
-                None => return 0,
-            };
-            if remaining < cols {
-                // Buffer too small to fit even one more full row -> stop here.
-                break;
-            }
-            if let Some(seq) = self.nucleotide_sequences.get(r) {
-                let seq_cols = if start_col < seq.len() {
-                    (seq.len() - start_col).min(cols)
-                } else {
-                    0
-                };
-                let row_out = &mut out[written..][..cols];
-                if seq_cols > 0 {
-                    row_out[..seq_cols].copy_from_slice(&seq[start_col..][..seq_cols]);
-                }
-                // Pad the remainder of the row with spaces.
-                for b in &mut row_out[seq_cols..] {
-                    *b = b' ';
-                }
-                written += cols;
-            }
-        }
-
-        written
     }
 
     /// create a function for checking the query input

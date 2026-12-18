@@ -303,7 +303,12 @@ export class EngineWorker implements EngineWorkerApi {
       throw new TypeError('Expected a Uint8Array from the viewport engine');
     }
 
-    const viewport = this.buildViewportResult(bytes, bounds);
+    const viewport = this.buildViewportResult(
+      bytes,
+      bounds,
+      engine.get_alignment_width(),
+      engine.get_sequence_count(),
+    );
     if (engine.get_include_codon_map() && overlayReadingFrame !== undefined) {
       viewport.aminoAcidCodonOverlay = getAminoAcidCodonOverlay(engine, overlayReadingFrame);
     }
@@ -311,11 +316,38 @@ export class EngineWorker implements EngineWorkerApi {
   }
 
   /** Builds a fixed-stride viewport result from the engine's returned bytes. */
-  private buildViewportResult(bytes: Uint8Array, bounds: ViewportBounds): EngineViewportResult {
+  private buildViewportResult(
+    bytes: Uint8Array,
+    bounds: ViewportBounds,
+    alignmentWidth: number,
+    sequenceCount: number,
+  ): EngineViewportResult {
     const columns = bounds.endCol - bounds.startCol + 1;
-    const rows = columns > 0 ? Math.floor(bytes.byteLength / columns) : 0;
+    const endRow = Math.min(bounds.endRow, sequenceCount - 1);
+    const rows = Math.max(0, endRow - bounds.startRow + 1);
+    const expectedByteLength = rows * alignmentWidth;
+    if (!Number.isSafeInteger(expectedByteLength) || bytes.byteLength !== expectedByteLength) {
+      throw new Error(
+        `Viewport returned ${bytes.byteLength} bytes; expected ${expectedByteLength} full-row bytes`,
+      );
+    }
+
+    const viewportBuffer = new Uint8Array(rows * columns);
+    viewportBuffer.fill(' '.charCodeAt(0));
+    const sourceStartCol = Math.min(bounds.startCol, alignmentWidth);
+    const visibleSequenceColumns = Math.min(columns, alignmentWidth - sourceStartCol);
+    if (visibleSequenceColumns > 0) {
+      for (let row = 0; row < rows; row++) {
+        const sourceStart = row * alignmentWidth + sourceStartCol;
+        viewportBuffer.set(
+          bytes.subarray(sourceStart, sourceStart + visibleSequenceColumns),
+          row * columns,
+        );
+      }
+    }
+
     return {
-      bytes,
+      bytes: viewportBuffer,
       cols: columns,
       rows,
       startCol: bounds.startCol,

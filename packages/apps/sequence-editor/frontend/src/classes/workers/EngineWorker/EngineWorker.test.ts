@@ -116,4 +116,27 @@ describe('EngineWorker viewport codon overlay', () => {
     expect(workerMocks.engine.codon_overlay).not.toHaveBeenCalled();
     expect(viewport.aminoAcidCodonOverlay).toBeUndefined();
   });
+
+  it('slices visible columns from full-width rows and pads past the alignment width', async () => {
+    workerMocks.engine.get_alignment_width.mockReturnValue(5);
+    workerMocks.engine.update_viewport.mockReturnValue(
+      new Uint8Array([...'ATGCATGC  '].map((character) => character.charCodeAt(0))),
+    );
+    const worker = new EngineWorker();
+    const viewport = await worker.viewport({
+      endCol: 5,
+      endRow: 1,
+      startCol: 2,
+      startRow: 0,
+    });
+
+    expect(workerMocks.engine.update_viewport).toHaveBeenCalledWith(0, 1, 2, 5);
+    expect(viewport).toEqual({
+      bytes: new Uint8Array([...'GCA C   '].map((character) => character.charCodeAt(0))),
+      cols: 4,
+      rows: 2,
+      startCol: 2,
+      startRow: 0,
+    });
+  });
 });

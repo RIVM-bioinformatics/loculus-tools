@@ -949,7 +949,7 @@ fn move_horizontal_skips_short_rows_in_ragged_alignment() {
 #[test]
 fn codon_overlay_check_sequence_lengths() {
     let sequences = [b"AATGGT".to_vec(), b"A".to_vec(), Vec::new()];
-    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 6).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 6);
 
     assert_eq!(
         overlay,
@@ -971,18 +971,53 @@ fn translate_invalid_reading_frame_returns_structured_error() {
 }
 
 #[test]
+fn reading_frame_getter_returns_the_current_frame() {
+    let mut e = MsaEngine::new();
+    assert_eq!(e.get_reading_frame(), None);
+
+    for frame in [Some(1), Some(2), Some(3), None] {
+        e.set_reading_frame(frame);
+        assert_eq!(e.get_reading_frame(), frame);
+    }
+}
+
+#[test]
+fn setting_reading_frame_clears_translation_caches_only_when_changed() {
+    let mut e = MsaEngine::new();
+    e.set_reading_frame(Some(1));
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+
+    e.set_reading_frame(Some(1));
+    assert_eq!(e.aminoacid_sequences, [b"MA".to_vec()]);
+    assert_eq!(e.codon_overlay, [b"MMMAAA".to_vec()]);
+
+    e.set_reading_frame(Some(2));
+    assert_eq!(e.get_reading_frame(), Some(2));
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+    e.set_reading_frame(None);
+    assert_eq!(e.get_reading_frame(), None);
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+}
+
+#[test]
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 5),
         [b"MMMXX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(2, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(2, &sequences, 5),
         [b"XCCCX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(3, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(3, &sequences, 5),
         [b"XXVVV".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
 }
@@ -991,7 +1026,7 @@ fn codon_overlay_check_reading_frame_offset() {
 fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
     let sequences = [b"ATG".to_vec(), b"A".to_vec(), Vec::new()];
     let alignment_width = 3;
-    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, alignment_width).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, alignment_width);
     let flattened = overlay.concat();
 
     assert_eq!(flattened.len(), sequences.len() * alignment_width);

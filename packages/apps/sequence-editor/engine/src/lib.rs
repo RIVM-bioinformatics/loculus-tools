@@ -538,6 +538,18 @@ impl MsaEngine {
         self.include_codon_map = include;
     }
 
+    pub fn get_reading_frame(&self) -> Option<u8> {
+        self.reading_frame
+    }
+
+    pub fn set_reading_frame(&mut self, reading_frame: Option<u8>) {
+        if self.reading_frame != reading_frame {
+            self.aminoacid_sequences.clear();
+            self.codon_overlay.clear();
+            self.reading_frame = reading_frame;
+        }
+    }
+
     /// Whether callers requested the translation map for rendering.
     pub fn get_include_translation_map(&self) -> bool {
         self.include_translation_map
@@ -857,7 +869,7 @@ impl MsaEngine {
         reading_frame: u8,
         nucleotide_sequences: &[Vec<u8>],
         alignment_width: usize,
-    ) -> Result<Vec<Vec<u8>>, StructuredEngineError> {
+    ) -> Vec<Vec<u8>> {
         let mut amino_acid_codon_overlay = Vec::new();
         let frame_offset = usize::from(reading_frame - 1);
         for seq in nucleotide_sequences.iter() {
@@ -882,7 +894,7 @@ impl MsaEngine {
             amino_acid_codon_overlay_per_seq.resize(alignment_width, b' ');
             amino_acid_codon_overlay.push(amino_acid_codon_overlay_per_seq);
         }
-        Ok(amino_acid_codon_overlay)
+        amino_acid_codon_overlay
     }
 
     #[wasm_bindgen]
@@ -908,12 +920,12 @@ impl MsaEngine {
         }
 
         if self.codon_overlay.is_empty() || self.reading_frame != Some(reading_frame) {
+            self.set_reading_frame(Some(reading_frame));
             self.codon_overlay = Self::get_amino_acid_codon_overlay(
                 reading_frame,
                 &self.nucleotide_sequences,
                 self.alignment_width,
-            )?;
-            self.reading_frame = Some(reading_frame);
+            );
         }
 
         if self.codon_overlay.is_empty() {
@@ -987,9 +999,9 @@ impl MsaEngine {
         }
 
         if self.aminoacid_sequences.is_empty() || self.reading_frame != Some(reading_frame) {
+            self.set_reading_frame(Some(reading_frame));
             self.aminoacid_sequences =
                 Self::get_amino_acid_sequences(reading_frame, &self.nucleotide_sequences);
-            self.reading_frame = Some(reading_frame);
         }
 
         if self.aminoacid_sequences.is_empty() {

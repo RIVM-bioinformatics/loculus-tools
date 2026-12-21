@@ -74,6 +74,11 @@ a `workspace:^` dependency on that generated package.
 - `packages/apps/sequence-editor/frontend-demo` is a standalone React/Vite demo
   application (`@rivm-loculus-tools/sequence-editor-demo`) mounting
   `SequenceEditorDemoApp`, with start, build, preview, and validation scripts.
+- `packages/apps/propagator/frontend` is the reusable React/Vite submission
+  preview and propagation package (`@rivm-loculus-tools/propagator`).
+- `packages/apps/propagator/frontend-demo` is its authenticated React/Vite demo
+  (`@rivm-loculus-tools/propagator-demo`), with sample data and a local submit
+  endpoint mock.
 - `packages/common/frontend` is a shared frontend foundation package
   (`@rivm-loculus-tools/common-frontend`).
 - `packages/apps/mst-viewer` currently contains only `.gitkeep` files in its
@@ -170,6 +175,14 @@ mounts `SequenceEditorDemoApp`, while `packages/apps/sequence-editor/frontend`
 exposes the production-facing library components (`SequenceEditor`, `SequenceEditorApp`),
 services, and state stores.
 
+### Propagator
+
+The propagator loads FASTA and metadata from `input-fasta` and `input-metadata`
+URL parameters, authenticates through the shared `App`, and previews a
+submission before confirming. It strips accession fields, maps the FASTA
+headers to metadata `id` values, and submits multipart data to
+`{return-url}/{target-organism}/submit` with OPEN data-use terms.
+
 ### Rust/WASM build boundary
 
 Any app with an `engine/Cargo.toml` is discovered by
@@ -253,6 +266,10 @@ pnpm --filter @rivm-loculus-tools/sequence-editor lint
 pnpm --filter @rivm-loculus-tools/sequence-editor check-types
 pnpm --filter @rivm-loculus-tools/sequence-editor test-run
 pnpm --filter @rivm-loculus-tools/sequence-editor build
+
+pnpm --filter @rivm-loculus-tools/propagator validate
+pnpm --filter @rivm-loculus-tools/propagator build
+pnpm --filter @rivm-loculus-tools/propagator-demo start
 ```
 
 Both the phylogeny viewer and sequence editor packages define `validate`, `lint`,
@@ -390,6 +407,8 @@ prompts, scoped instructions, custom agents, and client adapters lives in
   features, development, demo data, and deep-link inputs.
 - `packages/apps/sequence-editor/README.md`: sequence editor layout, setup, and
   layer architecture.
+- `packages/apps/propagator/README.md`: propagator URL parameters and submission
+  behavior.
 - `packages/apps/sequence-editor/engine/engine-api.md`: worker-facing frontend
   API and editing rules.
 - `packages/apps/sequence-editor/engine/engine.md`: Rust engine internals,

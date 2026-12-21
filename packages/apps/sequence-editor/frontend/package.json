@@ -114,9 +114,17 @@
       "types": "./src/components/app/SequenceEditorApp/index.ts",
       "import": "./src/components/app/SequenceEditorApp/index.ts"
     },
+    "./components/ui/SequenceActionsBar": {
+      "types": "./src/components/ui/SequenceActionsBar/index.ts",
+      "import": "./src/components/ui/SequenceActionsBar/index.ts"
+    },
     "./components/ui/SequenceEditor": {
       "types": "./src/components/ui/SequenceEditor/index.ts",
       "import": "./src/components/ui/SequenceEditor/index.ts"
+    },
+    "./components/ui/SequenceEditorMenu": {
+      "types": "./src/components/ui/SequenceEditorMenu/index.ts",
+      "import": "./src/components/ui/SequenceEditorMenu/index.ts"
     },
     "./components/ui/SequenceEditorPageDrawer": {
       "types": "./src/components/ui/SequenceEditorPageDrawer/index.ts",
@@ -178,10 +186,6 @@
       "types": "./src/theme/demoTheme/index.ts",
       "import": "./src/theme/demoTheme/index.ts"
     },
-    "./utils/SequenceEditorUtil": {
-      "types": "./src/utils/SequenceEditorUtil/index.ts",
-      "import": "./src/utils/SequenceEditorUtil/index.ts"
-    },
     "./utils/EngineErrorUtil": {
       "types": "./src/utils/EngineErrorUtil/index.ts",
       "import": "./src/utils/EngineErrorUtil/index.ts"
@@ -193,6 +197,10 @@
     "./utils/SequenceEditorStandardConfigUtil": {
       "types": "./src/utils/SequenceEditorStandardConfigUtil/index.ts",
       "import": "./src/utils/SequenceEditorStandardConfigUtil/index.ts"
+    },
+    "./utils/SequenceEditorUtil": {
+      "types": "./src/utils/SequenceEditorUtil/index.ts",
+      "import": "./src/utils/SequenceEditorUtil/index.ts"
     },
     "./vite/paletteSchemaPlugin": {
       "types": "./src/vite/paletteSchemaPlugin/index.ts",
@@ -225,9 +233,17 @@
         "types": "./dist/components/app/SequenceEditorApp/index.d.ts",
         "import": "./dist/components/app/SequenceEditorApp/index.js"
       },
+      "./components/ui/SequenceActionsBar": {
+        "types": "./dist/components/ui/SequenceActionsBar/index.d.ts",
+        "import": "./dist/components/ui/SequenceActionsBar/index.js"
+      },
       "./components/ui/SequenceEditor": {
         "types": "./dist/components/ui/SequenceEditor/index.d.ts",
         "import": "./dist/components/ui/SequenceEditor/index.js"
+      },
+      "./components/ui/SequenceEditorMenu": {
+        "types": "./dist/components/ui/SequenceEditorMenu/index.d.ts",
+        "import": "./dist/components/ui/SequenceEditorMenu/index.js"
       },
       "./components/ui/SequenceEditorPageDrawer": {
         "types": "./dist/components/ui/SequenceEditorPageDrawer/index.d.ts",
@@ -289,10 +305,6 @@
         "types": "./dist/theme/demoTheme/index.d.ts",
         "import": "./dist/theme/demoTheme/index.js"
       },
-      "./utils/SequenceEditorUtil": {
-        "types": "./dist/utils/SequenceEditorUtil/index.d.ts",
-        "import": "./dist/utils/SequenceEditorUtil/index.js"
-      },
       "./utils/EngineErrorUtil": {
         "types": "./dist/utils/EngineErrorUtil/index.d.ts",
         "import": "./dist/utils/EngineErrorUtil/index.js"
@@ -304,6 +316,10 @@
       "./utils/SequenceEditorStandardConfigUtil": {
         "types": "./dist/utils/SequenceEditorStandardConfigUtil/index.d.ts",
         "import": "./dist/utils/SequenceEditorStandardConfigUtil/index.js"
+      },
+      "./utils/SequenceEditorUtil": {
+        "types": "./dist/utils/SequenceEditorUtil/index.d.ts",
+        "import": "./dist/utils/SequenceEditorUtil/index.js"
       },
       "./vite/paletteSchemaPlugin": {
         "types": "./dist/vite/paletteSchemaPlugin/index.d.ts",

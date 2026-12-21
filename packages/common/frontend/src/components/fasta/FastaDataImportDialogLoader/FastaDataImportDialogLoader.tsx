@@ -13,6 +13,7 @@ import { UrlService } from '../../../classes/services/UrlService';
 import { LOADING_STATUS } from '../../../models/fasta.models';
 import type { FastaDataStore } from '../../../stores/fastaDataStore';
 import { UrlUtil } from '../../../utils/UrlUtil';
+import { ResourceFetchUtil } from '../../../utils/ResourceFetchUtil';
 import type { FastaDataImportDialogRefMethods } from '../FastaDataImportDialog';
 import { FastaDataImportDialog } from '../FastaDataImportDialog';
 import { ErrorUtil } from '../../../utils/ErrorUtil';
@@ -64,14 +65,10 @@ export const FastaDataImportDialogLoader = ({ extraActions, fastaDescription, st
     const { inputFastaUrl, inputMetadataUrl } = UrlService.getParamsFromUrl(window.location.href);
 
     const fetchFasta = async () => {
-      if (!inputFastaUrl || !UrlUtil.isValidResourceUrl(inputFastaUrl)) {
+      if (!inputFastaUrl) {
         throw new Error('Invalid input-fasta URL.');
       }
-      const fastaRes = await fetch(inputFastaUrl);
-      if (!fastaRes.ok) {
-        throw new Error(`FASTA fetch failed (${fastaRes.status})`);
-      }
-      const fastaText = await fastaRes.text();
+      const fastaText = await ResourceFetchUtil.fetchText(inputFastaUrl, 'FASTA');
       if (!fastaText.trim()) {
         setLoadingStatus(LOADING_STATUS.ERROR);
         throw new Error('The input-fasta URL returned no sequence data. Check that the URL and requested accession(s) are correct.');
@@ -84,11 +81,7 @@ export const FastaDataImportDialogLoader = ({ extraActions, fastaDescription, st
         return undefined;
       }
       try {
-        if (!UrlUtil.isValidResourceUrl(inputMetadataUrl)) {
-          throw new Error('Invalid input-metadata URL.');
-        }
-        const metaRes = await fetch(inputMetadataUrl);
-        return metaRes.ok ? await metaRes.text() : undefined;
+        return await ResourceFetchUtil.fetchText(inputMetadataUrl, 'Metadata');
       } catch (metaErr) {
         console.warn('[App] Failed to auto-fetch metadata:', metaErr);
         return undefined;
@@ -143,14 +136,12 @@ export const FastaDataImportDialogLoader = ({ extraActions, fastaDescription, st
   }, [handleError]);
 
   return (
-    <>
-      <FastaDataImportDialog
-        extraActions={extraActions}
-        fastaDescription={fastaDescription}
-        onDataChange={onDataChange}
-        onError={onError}
-        ref={fastaDataImportDialogRef}
-      />
-    </>
+    <FastaDataImportDialog
+      extraActions={extraActions}
+      fastaDescription={fastaDescription}
+      onDataChange={onDataChange}
+      onError={onError}
+      ref={fastaDataImportDialogRef}
+    />
   );
 };

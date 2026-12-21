@@ -11,6 +11,7 @@ import { UrlUtil } from '../../../utils/UrlUtil';
 
 type UrlParamsWithAuth = Required<Pick<UrlParams, 'authClientId' | 'authEndpoint' | 'authRealm'>> & UrlParams;
 type UrlParamsWithReturn = Required<Pick<UrlParams, 'organism' | 'returnUrl'>> & UrlParams;
+type UrlParamsWithSubmission = Required<Pick<UrlParams, 'returnUrl' | 'targetOrganism'>> & UrlParams;
 
 @singleton()
 export class UrlService extends SubscribableAbstract<UrlParams> {
@@ -49,6 +50,7 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
       inputMetadataUrl,
       organism: urlParams.get('organism') ?? undefined,
       returnUrl,
+      targetOrganism: urlParams.get('target-organism') ?? undefined,
     };
   }
 
@@ -61,6 +63,11 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
   public hasReturnParams(): this is { data: UrlParamsWithReturn } & this {
     return this.data.returnUrl !== undefined &&
       this.data.organism !== undefined;
+  }
+
+  public hasSubmissionParams(): this is { data: UrlParamsWithSubmission } & this {
+    return this.data.returnUrl !== undefined &&
+      (this.data.targetOrganism?.trim().length ?? 0) > 0;
   }
 
   private readonly updateParams = (): void => {

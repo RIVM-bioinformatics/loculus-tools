@@ -1,52 +1,34 @@
-# Phylogenetic Tree Viewer (`loculus-tools/phylogeny-viewer`)
+# @rivm-loculus-tools/phylogeny-viewer
 
-A client-side interactive phylogenetic tree analysis tool and dedicated loculus-tool designed for rapid investigation and ad-hoc visualization of phylogenetic trees directly in the browser.
+A reusable React package for interactive, browser-based phylogenetic analysis
+and tree visualization. It supports TN93 distance calculation with
+neighbor-joining and FastTree, plus sequence validation, metadata enrichment,
+search, and Newick or image export.
 
-## Features
-
-- **Dual-Engine WASM Tree Calculation**:
-  - **TN93 + Neighbor-Joining**: Ultra-fast distance matrix computation converted via `RapidNeighborJoining` into Newick format.
-  - **FastTree (Biowasm)**: Neighbor-Joining (`-noml -fastest`) and Maximum Likelihood (ML) with customizable evolutionary models (GTR / Jukes-Cantor), bootstrapping iterations, and SPR rounds.
-  - **Parallel Dependency Preloader**: Background preloading of `fasttree/2.1.11` and `tn93/1.0.11` via Web Workers (`@biowasm/aioli`).
-- **Tree Visualization**:
-  - Rendered via `@gen-epix/ui-casedb`'s `PhylogeneticTreeComponent` on high-DPI HTML5 Canvas.
-  - Interactive mouse scroll zoom and click-and-drag panning with scale stability.
-  - Distance scale bar with dynamic tick increments.
-- **Pre-Alignment Sequence Validation**:
-  - Validates character length across FASTA headers. If unaligned sequences are provided, calculations are safely aborted and an informative warning modal is presented (`INVALID_ALIGNMENT`).
-- **Metadata Enrichment & Color Mapping**:
-  - Deterministic palette generation for any TSV metadata attribute.
-  - Interactive floating dynamic legend.
-  - Composite leaf label builder (`accessionVersion|Field1|Field2`).
-- **Interactivity & Inspection**:
-  - Real-time free-text search with prominent red outline highlights on matching leaf nodes.
-  - Draggable inspection tooltips for leaf sample metadata and internal node clade collapse/expand.
-- **Export Formats**:
-  - Save as Newick (`.nwk`), PNG image, JPEG image, and SVG vector format.
-- **Deep Linking**:
-  - Auto-loads datasets on launch using `?input-fasta=<url>` and `?input-metadata=<url>` query parameters.
-
-## Getting Started
-
-This package is part of the `loculus-tools` pnpm monorepo, so dependencies are installed from the **repo root**.
-
-### Development
+## Install
 
 ```bash
-pnpm install
-pnpm --filter @rivm-loculus-tools/phylogeny-viewer start
+npm install @rivm-loculus-tools/phylogeny-viewer
 ```
 
-### Production Build
+The package exports React components and utilities through named subpaths.
+For example:
+
+```ts
+import { PhylogenyViewerApp } from '@rivm-loculus-tools/phylogeny-viewer/components/app/PhylogenyViewerApp';
+```
+
+React, the Loculus common frontend package, and the UI libraries are peer
+dependencies. Install the peer dependencies required by the modules you use;
+the complete list is in the
+[package manifest](https://github.com/RIVM-bioinformatics/loculus-tools/blob/main/packages/apps/phylogeny-viewer/frontend/package.json).
+
+## Demo and development
+
+The demo application and development instructions are in the
+[phylogeny viewer source](https://github.com/RIVM-bioinformatics/loculus-tools/tree/main/packages/apps/phylogeny-viewer).
+From a checkout of the monorepo, start its demo with:
 
 ```bash
-pnpm --filter @rivm-loculus-tools/phylogeny-viewer build
-pnpm --filter @rivm-loculus-tools/phylogeny-viewer preview
+pnpm --filter @rivm-loculus-tools/phylogeny-viewer-demo start
 ```
-
-### Demo Data
-
-Click **Load Data** -> **Load Demo SARS-CoV-2 Data** in the UI, or load:
-
-- FASTA: `/sample-data/sarscov2_aligned.fasta`
-- TSV: `/sample-data/sarscov2_metadata.tsv`

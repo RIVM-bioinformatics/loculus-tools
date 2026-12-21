@@ -1,0 +1,19 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug search test",
+            "type": "lldb",
+            "request": "launch",
+            "cwd": "${workspaceFolder}/packages/apps/sequence-editor/engine",
+            "cargo": {
+                "args": [
+                    "test",
+                    "--",
+                    "--exact",
+                    "--nocapture"
+                ]
+            }
+        }
+    ]
+}

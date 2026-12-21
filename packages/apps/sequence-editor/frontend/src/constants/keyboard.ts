@@ -41,7 +41,7 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   copySelection: {
     callback: emitVoid('onCopySelection'),
     description: 'Copy selected sequence data',
-    shortcut: { key: 'c', modifiers: [['Meta'], ['Control']] },
+    shortcut: { code: 'KeyC', modifiers: [['Meta'], ['Control']] },
   },
   deleteBackward: {
     callback: emitVoid('onDeleteBackward'),
@@ -51,7 +51,7 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   deleteBase: {
     callback: emitMutateSelection('-'),
     description: 'Delete base',
-    shortcut: { key: '-' },
+    shortcut: { code: 'Minus' },
   },
   deleteRows: {
     callback: emitVoid('onDeleteRows'),
@@ -93,7 +93,7 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   gotoPosition: {
     callback: emitVoid('onGotoPosition'),
     description: 'Go to position',
-    shortcut: { key: 'g', modifiers: [['Meta'], ['Control']] },
+    shortcut: { code: 'KeyG', modifiers: [['Meta'], ['Control']] },
   },
   insertGap: {
     callback: emitVoid('onInsert'),
@@ -153,12 +153,12 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   pasteFasta: {
     callback: emitPasteFasta(),
     description: 'Paste FASTA from clipboard',
-    shortcut: { key: 'v', modifiers: [['Meta'], ['Control']] },
+    shortcut: { code: 'KeyV', modifiers: [['Meta'], ['Control']] },
   },
   redo: {
     callback: emitVoid('onRedo'),
     description: 'Redo',
-    shortcut: { key: 'z', modifiers: [['Meta', 'Shift'], ['Control', 'Shift']] },
+    shortcut: { code: 'KeyZ', modifiers: [['Meta', 'Shift'], ['Control', 'Shift']] },
   },
   scrollPageDown: {
     callback: emitVoid('onScrollPageDown'),
@@ -183,6 +183,6 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
   undo: {
     callback: emitVoid('onUndo'),
     description: 'Undo',
-    shortcut: { key: 'z', modifiers: [['Meta'], ['Control']] },
+    shortcut: { code: 'KeyZ', modifiers: [['Meta'], ['Control']] },
   },
 };

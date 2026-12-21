@@ -18,6 +18,7 @@ export const NUCLEOTIDE_SYMBOLS = [
   'H',
   'V',
   'N',
+  '•',
   '-',
   'X',
 ] as const;
@@ -43,7 +44,8 @@ export const AMINO_ACID_SYMBOLS = [
   'V',
   'W',
   'Y',
-  'X',
   '*',
+  '•',
   '-',
+  'X',
 ] as const;

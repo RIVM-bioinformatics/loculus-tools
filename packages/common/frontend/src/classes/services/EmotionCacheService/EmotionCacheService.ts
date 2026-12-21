@@ -19,7 +19,7 @@ export class EmotionCacheService {
     @inject(WindowService) windowService: WindowService,
   ) {
     this.emotionCache = createCache({
-      container: windowService.document.head,
+      container: windowService.document?.head,
       key: 'loculus-tools',
       nonce: config.nonce,
       prepend: !!config.nonce,

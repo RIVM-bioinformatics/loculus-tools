@@ -21,9 +21,28 @@ const PALETTE_ENTRY_FIELDS: readonly (keyof PaletteEntry)[] = [
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const addDefaultNoDiffColor = (value: unknown, defaultNoDiffColor?: PaletteEntry): unknown => {
+  if (
+    !defaultNoDiffColor
+    || !isRecord(value)
+    || !isRecord(value.paletteColors)
+    || Object.hasOwn(value.paletteColors, NucleotideSymbol.NO_DIFF)
+  ) {
+    return value;
+  }
+
+  return {
+    ...value,
+    paletteColors: {
+      ...value.paletteColors,
+      [NucleotideSymbol.NO_DIFF]: defaultNoDiffColor,
+    },
+  };
+};
+
 const hasExactKeys = (record: Record<string, unknown>, expectedKeys: readonly string[]): boolean =>
   Object.keys(record).length === expectedKeys.length
-  && expectedKeys.every((key) => Object.prototype.hasOwnProperty.call(record, key));
+  && expectedKeys.every((key) => Object.hasOwn(record, key));
 
 const isPaletteEntry = (value: unknown): value is PaletteEntry => {
   if (!isRecord(value) || !hasExactKeys(value, PALETTE_ENTRY_FIELDS)) {
@@ -41,7 +60,7 @@ const isPaletteForSymbols = (value: unknown, symbols: readonly string[]): boolea
     !isRecord(value)
     || typeof value.name !== 'string'
     || value.name.trim().length === 0
-    || (Object.prototype.hasOwnProperty.call(value, '$schema') && typeof value.$schema !== 'string')
+    || (Object.hasOwn(value, '$schema') && typeof value.$schema !== 'string')
     || !isRecord(value.paletteColors)
     || !hasExactKeys(value.paletteColors, symbols)
   ) {
@@ -83,24 +102,26 @@ export class PaletteUtil {
     return paletteColors[cellValue] ?? paletteColors.X;
   }
 
-  public static parseAminoAcidPalette(value: unknown): AminoAcidPalette {
-    if (!PaletteUtil.isAminoAcidPalette(value)) {
+  public static parseAminoAcidPalette(value: unknown, defaultNoDiffColor?: PaletteEntry): AminoAcidPalette {
+    const palette = addDefaultNoDiffColor(value, defaultNoDiffColor);
+    if (!PaletteUtil.isAminoAcidPalette(palette)) {
       throw new Error('Invalid amino-acid palette. Check that every symbol has four valid #RRGGBB colors.');
     }
 
     return {
-      ...value,
+      ...palette,
       name: CUSTOM_PALETTE_NAME,
     };
   }
 
-  public static parseNucleotidePalette(value: unknown): NucleotidePalette {
-    if (!PaletteUtil.isNucleotidePalette(value)) {
+  public static parseNucleotidePalette(value: unknown, defaultNoDiffColor?: PaletteEntry): NucleotidePalette {
+    const palette = addDefaultNoDiffColor(value, defaultNoDiffColor);
+    if (!PaletteUtil.isNucleotidePalette(palette)) {
       throw new Error('Invalid nucleotide palette. Check that every symbol has four valid #RRGGBB colors.');
     }
 
     return {
-      ...value,
+      ...palette,
       name: CUSTOM_PALETTE_NAME,
     };
   }

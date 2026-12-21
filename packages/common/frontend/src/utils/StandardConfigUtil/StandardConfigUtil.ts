@@ -5,7 +5,7 @@ import type { ConfigBase } from '../../models/config.models';
 export class StandardConfigUtil {
   public static createConfig(): Pick<ConfigBase, 'nonce' | 'pageConfig'> {
     return {
-      nonce: WindowService.getInstance().document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? undefined,
+      nonce: WindowService.getInstance().document?.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') ?? undefined,
       pageConfig: {
         appBarHeight: 48,
       },

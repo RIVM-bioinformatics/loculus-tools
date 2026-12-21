@@ -20,6 +20,9 @@ The current top-level layout is:
 │   ├── phylogeny-viewer/     # React/Vite phylogenetic tree viewer
 │   ├── record-merger/        # Record merging tool (placeholder here)
 │   └── sequence-editor/      # React/Vite UI plus Rust/WASM MSA engine
+├── packages/common/
+│   ├── config/                # Shared Vite/Vitest config factories
+│   └── frontend/              # Shared React/Vite frontend foundation
 ├── scripts/
 │   ├── build-wasm.mjs         # Builds every discovered Rust engine
 │   ├── installDep.mjs        # Dependency/install helper
@@ -81,6 +84,9 @@ a `workspace:^` dependency on that generated package.
   endpoint mock.
 - `packages/common/frontend` is a shared frontend foundation package
   (`@rivm-loculus-tools/common-frontend`).
+- `packages/common/config` provides shared Vite library configuration factories
+  (`@rivm-loculus-tools/common-config`). Keep package-specific build and test
+  options in each package's `vite.config.ts`; Vitest settings belong there too.
 - `packages/apps/mst-viewer` currently contains only `.gitkeep` files in its
   `frontend`, `engine`, and `wasm` directories. Do not assume it is buildable.
 - `packages/apps/record-merger` currently contains only `.gitkeep` files in its
@@ -301,6 +307,9 @@ must be rebuilt.
   bridge; keep rendering concerns in React/canvas components.
 - Use the existing React, MUI, Emotion, Zustand, i18next, and Gen-EpiX patterns
   already present in the package being changed.
+- Reuse `@rivm-loculus-tools/common-config` for UI library Vite configs and pass
+  package-specific build/test options to its factory rather than duplicating the
+  common library setup.
 - Always respect the repository's `.editorconfig`: use UTF-8, LF line endings,
   two-space indentation, spaces rather than tabs, single quotes where the
   language/tooling supports quote configuration, and a final newline.
@@ -413,6 +422,8 @@ prompts, scoped instructions, custom agents, and client adapters lives in
   API and editing rules.
 - `packages/apps/sequence-editor/engine/engine.md`: Rust engine internals,
   memory model, viewport behavior, and WASM boundary.
+- `packages/common/config/vite-config.factory.ts`: shared Vite/Vitest
+  configuration for reusable UI libraries.
 - `scripts/build-wasm.mjs`: authoritative engine discovery and generated package
   build process.
 - `scripts/update-exports.mjs`: authoritative source-to-export-map generation.

@@ -273,6 +273,9 @@ importers:
       '@mui/utils':
         specifier: 9.6.0
         version: 9.6.0(@types/react@19.3.3)(react@19.3.1)
+      '@rivm-loculus-tools/common-config':
+        specifier: workspace:^
+        version: link:../../../common/config
       '@rivm-loculus-tools/common-frontend':
         specifier: workspace:^
         version: link:../../../common/frontend
@@ -695,6 +698,9 @@ importers:
       '@mui/utils':
         specifier: 9.6.0
         version: 9.6.0(@types/react@19.3.3)(react@19.3.1)
+      '@rivm-loculus-tools/common-config':
+        specifier: workspace:^
+        version: link:../../../common/config
       '@rivm-loculus-tools/common-frontend':
         specifier: workspace:^
         version: link:../../../common/frontend
@@ -868,6 +874,43 @@ importers:
         specifier: 2.3.0
         version: 2.3.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0)))
 
+  packages/common/config:
+    dependencies:
+      '@vitejs/plugin-react':
+        specifier: 6.3.1
+        version: 6.3.1(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+      vite:
+        specifier: 8.4.2
+        version: 8.4.2(@types/node@26.6.11)(yaml@2.9.0)
+      vite-plugin-dts:
+        specifier: 5.1.2
+        version: 5.1.2(rolldown@1.4.0)(supports-color@11.0.0)(typescript@6.0.3)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+      vite-plugin-lib-inject-css:
+        specifier: 2.2.2
+        version: 2.2.2(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+      vite-plugin-static-copy:
+        specifier: 4.1.1
+        version: 4.1.1(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+      vite-plugin-svgr:
+        specifier: 5.2.0
+        version: 5.2.0(supports-color@11.0.0)(typescript@6.0.3)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@types/node@26.6.11)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0))
+    devDependencies:
+      '@gen-epix/eslint-config':
+        specifier: 0.10.0
+        version: 0.10.0(eslint-plugin-import-x@4.17.1(@typescript-eslint/utils@8.72.1(eslint@10.16.0(supports-color@11.0.0))(supports-color@11.0.0)(typescript@6.0.3))(eslint@10.16.0(supports-color@11.0.0))(supports-color@11.0.0))(eslint@10.16.0(supports-color@11.0.0))(supports-color@11.0.0)(typescript@6.0.3)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.2(@types/node@26.6.11)(yaml@2.9.0)))
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      eslint:
+        specifier: 10.16.0
+        version: 10.16.0(supports-color@11.0.0)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   packages/common/frontend:
     dependencies:
       keycloak-js:
@@ -916,6 +959,9 @@ importers:
       '@mui/utils':
         specifier: 9.6.0
         version: 9.6.0(@types/react@19.3.3)(react@19.3.1)
+      '@rivm-loculus-tools/common-config':
+        specifier: workspace:^
+        version: link:../config
       '@types/lodash':
         specifier: 4.17.28
         version: 4.17.28

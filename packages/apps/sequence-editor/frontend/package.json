@@ -64,6 +64,7 @@
     "@mui/system": "9.6.0",
     "@mui/utils": "9.6.0",
     "@rivm-loculus-tools/common-frontend": "workspace:^",
+    "@rivm-loculus-tools/common-config": "workspace:^",
     "@types/lodash": "4.17.28",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",

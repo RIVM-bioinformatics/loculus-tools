@@ -5,14 +5,15 @@ on:
       - main
 
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
-  id-token: write
+  contents: read
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
     outputs:
       releases-created: ${{ steps.release.outputs.releases_created }}
       common-frontend-release-created: ${{ steps.release.outputs['packages/common/frontend--release_created'] }}
@@ -24,7 +25,7 @@ jobs:
       sequence-editor-wasm-release-created: ${{ steps.release.outputs['packages/apps/sequence-editor/engine--release_created'] }}
       sequence-editor-wasm-tag-name: ${{ steps.release.outputs['packages/apps/sequence-editor/engine--tag_name'] }}
     steps:
-      - uses: googleapis/release-please-action@v5.0.0
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -38,7 +39,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
         with:
           ref: development
           fetch-depth: 0
@@ -54,6 +55,9 @@ jobs:
   publish:
     needs: release-please
     if: ${{ needs.release-please.outputs.releases-created == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
     name: Publish ${{ matrix.package-name }}
     strategy:
       matrix:
@@ -76,15 +80,16 @@ jobs:
             build-wasm: true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
 
       - uses: ./.github/actions/setup-node-env
         with:
           node-version: 26
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # stable
         if: ${{ needs.release-please.outputs[matrix.release-created] == 'true' && matrix.build-wasm }}
         with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
 
       - name: Install wasm-pack

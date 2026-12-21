@@ -6,6 +6,7 @@ import Keycloak from 'keycloak-js';
 import type { MetadataParseResult } from '../../../models/metadata.models';
 import { FastaUtil } from '../../../utils/FastaUtil';
 import { MetaDataUtil } from '../../../utils/MetaDataUtil';
+import { UrlUtil } from '../../../utils/UrlUtil';
 
 export type LoculusServiceSubject = {
   authenticated: boolean;
@@ -84,6 +85,13 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
 
   public async init(kwArgs: { authClientId: string; authEndpoint: string; authRealm: string }): Promise<void> {
     const { authClientId, authEndpoint, authRealm } = kwArgs;
+    if (authClientId.trim() === '' ||
+      authRealm.trim() === '' ||
+      !UrlUtil.isValidResourceUrl(authEndpoint)) {
+      console.error('Refusing to initialize authentication with invalid Loculus configuration.');
+      this.next({ authenticated: false });
+      return;
+    }
     let authenticated = false;
     let initializedKeycloak: Keycloak | null = null;
 
@@ -139,6 +147,9 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
     organism: string,
     abortController: AbortController,
   ): Promise<void> {
+    if (!UrlUtil.isValidResourceUrl(returnUrl) || organism.trim() === '') {
+      throw new Error('The Loculus return URL or organism is invalid.');
+    }
 
     const revisedSequences = LoculusService.createRevisedSequences(fasta, metaData);
 

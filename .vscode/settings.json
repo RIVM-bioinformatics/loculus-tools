@@ -18,5 +18,9 @@
   },
   "cSpell.words": [
     "Ungapped"
-  ]
+  ],
+  "sonarlint.connectedMode.project": {
+    "connectionId": "rivm-bioinformatics",
+    "projectKey": "RIVM-bioinformatics_loculus-tools"
+  }
 }

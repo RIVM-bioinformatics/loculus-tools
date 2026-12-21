@@ -36,30 +36,10 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
     const inputMetadataUrlFromUrl = urlParams.get('input-metadata');
     const returnUrlFromUrl = urlParams.get('return-url');
 
-    let authEndpoint = authEndpointFromUrl && UrlUtil.isValidResourceUrl(authEndpointFromUrl) ? authEndpointFromUrl : undefined;
-    let inputFastaUrl = inputFastaUrlFromUrl && UrlUtil.isValidResourceUrl(inputFastaUrlFromUrl) ? inputFastaUrlFromUrl : undefined;
-    let inputMetadataUrl = inputMetadataUrlFromUrl && UrlUtil.isValidResourceUrl(inputMetadataUrlFromUrl) ? inputMetadataUrlFromUrl : undefined;
-    let returnUrl = returnUrlFromUrl && UrlUtil.isValidResourceUrl(returnUrlFromUrl) ? returnUrlFromUrl : undefined;
-
-    // validate that each URL has the same top-level domain:
-    const topLevelDomains = [authEndpoint, returnUrl]
-      .filter((u): u is string => u !== undefined)
-      .map((u) => {
-        try {
-          const hostname = new URL(u).hostname;
-          const parts = hostname.split('.');
-          return parts.slice(-2).join('.');
-        } catch {
-          return '';
-        }
-      });
-    if (topLevelDomains.length > 1 && new Set(topLevelDomains).size > 1) {
-      console.warn('URLs have mismatched top-level domains. Clearing all URL parameters.');
-      authEndpoint = undefined;
-      inputFastaUrl = undefined;
-      inputMetadataUrl = undefined;
-      returnUrl = undefined;
-    }
+    const authEndpoint = authEndpointFromUrl && UrlUtil.isValidResourceUrl(authEndpointFromUrl) ? authEndpointFromUrl : undefined;
+    const inputFastaUrl = inputFastaUrlFromUrl && UrlUtil.isValidResourceUrl(inputFastaUrlFromUrl) ? inputFastaUrlFromUrl : undefined;
+    const inputMetadataUrl = inputMetadataUrlFromUrl && UrlUtil.isValidResourceUrl(inputMetadataUrlFromUrl) ? inputMetadataUrlFromUrl : undefined;
+    const returnUrl = returnUrlFromUrl && UrlUtil.isValidResourceUrl(returnUrlFromUrl) ? returnUrlFromUrl : undefined;
 
     return {
       authClientId: urlParams.get('auth-client-id') ?? undefined,

@@ -77,6 +77,24 @@ fn is_valid_record_name_query(query: &str) -> bool {
     // Disallow newlines and null bytes which cannot appear in FASTA headers.
     !query.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
 }
+// TODO: check/reimplement for updated amino acid sequences
+fn search_amino_acid(&self, query: &str) -> SearchResult {
+    if self.aminoacid_sequences.is_empty() || !self.is_valid_amino_acid_query(query) {
+        return SearchResult::empty(query);
+    }
+    // let amino_acid_bytes: Vec<Vec<u8>> = self
+    //     .aminoacid_sequences
+    //     .iter()
+    //     .map(|s| {
+    //         let mut combined = s.frame_1.clone();
+    //         combined.extend_from_slice(&s.frame_2);
+    //         combined.extend_from_slice(&s.frame_3);
+    //         combined
+    //     })
+    //     .collect();
+
+    naive_search(&self.aminoacid_sequences, query, MatrixType::AminoAcid)
+}
 
 fn naive_search(matrix: &[Vec<u8>], query: &str, matrix_type: MatrixType) -> SearchResult {
     if query.is_empty() {

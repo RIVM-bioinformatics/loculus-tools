@@ -45,6 +45,22 @@ export default createUiLibraryViteConfig({
           testTimeout: 5000,
         },
       },
+      {
+        test: {
+          environment: 'jsdom',
+          globals: true,
+          include: [
+            'src/**/*.test.tsx',
+          ],
+          name: 'component',
+          server: {
+            deps: {
+              inline: ['@mui/material', 'react-transition-group'],
+            },
+          },
+          testTimeout: 5000,
+        },
+      },
     ],
   },
   useReactPlugin: true,

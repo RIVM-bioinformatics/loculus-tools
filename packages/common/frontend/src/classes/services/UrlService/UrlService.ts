@@ -66,11 +66,15 @@ export class UrlService extends SubscribableAbstract<UrlParams> {
   }
 
   public hasSubmissionParams(): this is { data: UrlParamsWithSubmission } & this {
+    const targetOrganism = this.data.targetOrganism;
     return this.data.returnUrl !== undefined &&
-      (this.data.targetOrganism?.trim().length ?? 0) > 0;
+      targetOrganism !== undefined &&
+      targetOrganism.trim().length > 0;
   }
 
   private readonly updateParams = (): void => {
-    this.next(UrlService.getParamsFromUrl(this.windowService.document?.location?.href ?? ''));
+    const url = this.windowService.document?.location?.href ??
+      this.windowService.window.location.href;
+    this.next(UrlService.getParamsFromUrl(url));
   };
 }

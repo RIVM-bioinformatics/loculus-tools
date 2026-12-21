@@ -13,6 +13,7 @@
     "lint-fix": "eslint ./src ./vite.config.ts --report-unused-disable-directives --max-warnings 0 --fix",
     "update-exports": "node scripts/update-exports.js",
     "check-types": "tsc --noEmit",
+    "test-run": "vitest run",
     "build": "vite build"
   },
   "peerDependencies": {
@@ -53,12 +54,15 @@
     "@mui/utils": "9.6.0",
     "@mui/x-date-pickers": "9.6.0",
     "@rivm-loculus-tools/common-frontend": "workspace:^",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
     "i18next": "27.2.11",
+    "jsdom": "^31.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-error-boundary": "6.1.7",
@@ -68,7 +72,8 @@
     "tsyringe": "4.10.0",
     "typescript": "6.0.3",
     "vite": "8.4.2",
-    "vite-plugin-dts": "5.1.2"
+    "vite-plugin-dts": "5.1.2",
+    "vitest": "5.1.2"
   },
   "files": [
     "dist"

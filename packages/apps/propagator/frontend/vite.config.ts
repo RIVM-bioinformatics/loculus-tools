@@ -1,6 +1,6 @@
 import react from '@vitejs/plugin-react';
 import dts from 'vite-plugin-dts';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 // eslint-disable-next-line import-x/no-default-export
 export default defineConfig({
@@ -33,4 +33,39 @@ export default defineConfig({
       tsconfigPath: './tsconfig.build.json',
     }),
   ],
+  test: {
+    coverage: {
+      exclude: [
+        'node_modules/',
+        'dist/',
+        'coverage/',
+        '**/*.config.{js,ts}',
+        '**/*.test.{js,ts,tsx}',
+        '**/*.spec.{js,ts,tsx}',
+        '**/*.d.ts',
+        '**/test/**',
+        '**/tests/**',
+      ],
+      provider: 'v8',
+      reportsDirectory: './coverage',
+    },
+    projects: [
+      {
+        test: {
+          environment: 'node',
+          globals: true,
+          include: ['src/**/*.test.ts'],
+          name: 'unit',
+        },
+      },
+      {
+        test: {
+          environment: 'jsdom',
+          globals: true,
+          include: ['src/**/*.test.tsx'],
+          name: 'component',
+        },
+      },
+    ],
+  },
 });

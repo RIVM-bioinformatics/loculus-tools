@@ -13,10 +13,12 @@ description: >-
 - Read `.agents/AGENTS.md`, applicable frontend instructions, and the target
   package's `package.json`, `vite.config.ts`, and nearby tests before editing.
 - This skill covers TypeScript and TSX source under
-  `packages/apps/**/frontend`, `packages/apps/**/frontend-demo`, and
-  `packages/common/frontend`. It does not cover Rust sources, engine crates,
-  generated WASM, config packages, or build output. Use the `unit-test-builder`
-  skill for Rust engine tests.
+  `packages/apps/**/frontend` and `packages/common/frontend`. Exclude all
+  source files under `packages/apps/**/frontend-demo`, including demo app
+  components and demo-only helpers. Do not create or update tests for demo
+  packages even when their Vite configuration supports Vitest. This skill does
+  not cover Rust sources, engine crates, generated WASM, config packages, or
+  build output. Use the `unit-test-builder` skill for Rust engine tests.
 - Accept one source-file path or one folder per invocation. For folders,
   discover eligible targets recursively, sort by workspace-relative path, and
   complete review and validation for one target before moving to the next.
@@ -176,6 +178,7 @@ inspect the result. Do not auto-fix unrelated package files.
 ## Final Checklist
 
 - The requested source or folder was within the frontend scope.
+- All `frontend-demo` sources were excluded from test creation.
 - Each eligible source was reviewed and processed in sorted order; exclusions
   and unsupported test configurations were reported.
 - Tests are colocated, unique, and included by the owning package's configured

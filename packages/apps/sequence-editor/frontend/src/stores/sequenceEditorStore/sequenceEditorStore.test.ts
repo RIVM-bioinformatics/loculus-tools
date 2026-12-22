@@ -66,15 +66,17 @@ describe('sequenceEditorStore', () => {
     });
   });
 
-  it('updates editor options and clears diff highlighting outside nucleotide modes', async () => {
+  it('updates editor options and preserves diff highlighting across reading modes', async () => {
     const store = await loadStore();
     const state = store.getState();
 
     state.setIsDiffHighlightingEnabled(true);
     state.setReadingMode(READING_MODE.AMINO_ACIDS);
-    expect(store.getState().isDiffHighlightingEnabled).toBe(false);
-
-    state.setIsDiffHighlightingEnabled(true);
+    expect(store.getState().isDiffHighlightingEnabled).toBe(true);
+    state.setReadingMode(READING_MODE.AMINO_ACIDS_CONDENSED);
+    expect(store.getState().isDiffHighlightingEnabled).toBe(true);
+    state.setReadingMode(READING_MODE.NUCLEOTIDE);
+    expect(store.getState().isDiffHighlightingEnabled).toBe(true);
     state.setReadingMode(READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS);
     expect(store.getState().isDiffHighlightingEnabled).toBe(true);
 

@@ -51,6 +51,7 @@ const CODE_KEYS = new Map<string, ShortcutKey>([
   ['Backspace', { label: 'Backspace' }],
   ['Delete', { label: 'Delete' }],
   ['End', { label: 'End' }],
+  ['Escape', { label: 'Esc' }],
   ['Home', { label: 'Home' }],
   ['KeyC', { label: 'C' }],
   ['KeyG', { label: 'G' }],
@@ -180,11 +181,7 @@ export const SequenceEditorMenu = () => {
       },
       {
         items: [
-          {
-            callback: () => container.resolve(SequenceEditorEventBusService).emit('onDeselect'),
-            divider: true,
-            label: 'Deselect',
-          },
+          createShortcutItem(KEYBOARD_SHORTCUTS.deselect, true),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionLeft),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionRight),
           createShortcutItem(KEYBOARD_SHORTCUTS.moveSelectionUp),

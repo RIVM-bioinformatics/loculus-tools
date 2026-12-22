@@ -15,8 +15,11 @@ import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
 
 const readingFrames = [1, 2, 3] as const;
 
+type SequenceActionsBarProps = {
+  onBeforeReadingViewChange?: () => void;
+};
 
-export const SequenceActionsBar = () => {
+export const SequenceActionsBar = ({ onBeforeReadingViewChange }: SequenceActionsBarProps) => {
   const isDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.isDiffHighlightingEnabled);
   const setIsDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.setIsDiffHighlightingEnabled);
   const setReadingMode = useStore(sequenceEditorStore, (state) => state.setReadingMode);
@@ -24,15 +27,21 @@ export const SequenceActionsBar = () => {
   const readingFrame = useStore(sequenceEditorStore, (state) => state.readingFrame ?? 1);
 
   const onReadingFrameChange = useCallback((frame: 1 | 2 | 3) => {
+    if (readingFrame !== frame) {
+      onBeforeReadingViewChange?.();
+    }
     sequenceEditorStore.setState({ readingFrame: frame });
-  }, []);
+  }, [onBeforeReadingViewChange, readingFrame]);
   const onReadingFrameOneClick = useCallback(() => onReadingFrameChange(1), [onReadingFrameChange]);
   const onReadingFrameTwoClick = useCallback(() => onReadingFrameChange(2), [onReadingFrameChange]);
   const onReadingFrameThreeClick = useCallback(() => onReadingFrameChange(3), [onReadingFrameChange]);
 
   const onReadingModeChange = useCallback((newReadingMode: READING_MODE) => {
+    if (readingMode !== newReadingMode) {
+      onBeforeReadingViewChange?.();
+    }
     setReadingMode(newReadingMode);
-  }, [setReadingMode]);
+  }, [onBeforeReadingViewChange, readingMode, setReadingMode]);
 
   const onDiffHighlightingButtonClick = useCallback(() => {
     setIsDiffHighlightingEnabled(!isDiffHighlightingEnabled);
@@ -94,8 +103,6 @@ export const SequenceActionsBar = () => {
           </Button>
           <Button
             aria-pressed={readingMode === READING_MODE.AMINO_ACIDS_CONDENSED}
-            // # !FIXME: to be implemented
-            disabled
             // eslint-disable-next-line @eslint-react/kit/jsx-no-bind
             onClick={() => onReadingModeChange(READING_MODE.AMINO_ACIDS_CONDENSED)}
             variant={readingMode === READING_MODE.AMINO_ACIDS_CONDENSED ? 'contained' : 'outlined'}
@@ -104,24 +111,20 @@ export const SequenceActionsBar = () => {
           </Button>
         </ButtonGroup>
       </FormControl>
-      {(readingMode === READING_MODE.NUCLEOTIDE || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) && (
-        <>
-          <Divider
-            flexItem
-            orientation={'vertical'}
-            variant={'middle'}
-          />
-          <Button
-            aria-pressed={isDiffHighlightingEnabled}
-            onClick={onDiffHighlightingButtonClick}
-            size={'small'}
-            startIcon={<DifferenceIcon fontSize={'small'} />}
-            variant={isDiffHighlightingEnabled ? 'contained' : 'outlined'}
-          >
-            {'Show differences'}
-          </Button>
-        </>
-      )}
+      <Divider
+        flexItem
+        orientation={'vertical'}
+        variant={'middle'}
+      />
+      <Button
+        aria-pressed={isDiffHighlightingEnabled}
+        onClick={onDiffHighlightingButtonClick}
+        size={'small'}
+        startIcon={<DifferenceIcon fontSize={'small'} />}
+        variant={isDiffHighlightingEnabled ? 'contained' : 'outlined'}
+      >
+        {'Show differences'}
+      </Button>
       {readingMode !== READING_MODE.NUCLEOTIDE && (
         <>
           <Divider

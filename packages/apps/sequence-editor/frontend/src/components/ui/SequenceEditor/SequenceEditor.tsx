@@ -119,7 +119,11 @@ export const SequenceEditor = () => {
     const geometry = geometrySubject.data;
     const meta = metaSubject.data;
     if (geometry && meta) {
-      const horizontalSize = geometry.labelWidth + geometry.cellWidth + meta.alignmentWidth * geometry.cellWidth;
+      const alignmentWidth = SequenceEditorUtil.getDisplayAlignmentWidth(
+        meta.alignmentWidth,
+        sequenceEditorStore.getState().readingMode,
+      );
+      const horizontalSize = geometry.labelWidth + geometry.cellWidth + alignmentWidth * geometry.cellWidth;
       const verticalSize = geometry.rulerHeight + meta.sequenceCount * geometry.cellHeight;
       if (horizontalScrollBarSizeRef.current !== horizontalSize) {
         horizontalScrollBarSizeRef.current = horizontalSize;
@@ -158,9 +162,13 @@ export const SequenceEditor = () => {
     }
     const { scrollLeft, scrollTop } = scrollSubject.data;
     const { height, width } = containerDimensionsRef.current;
+    const alignmentWidth = SequenceEditorUtil.getDisplayAlignmentWidth(
+      meta.alignmentWidth,
+      sequenceEditorStore.getState().readingMode,
+    );
     const visibleRange = SequenceEditorUtil.getVisibleGridRange({
       geometry,
-      numCols: meta.alignmentWidth,
+      numCols: alignmentWidth,
       numRows: meta.sequenceCount,
       scrollLeft,
       scrollTop,
@@ -203,6 +211,17 @@ export const SequenceEditor = () => {
     }
     return null;
   };
+
+  const onBeforeReadingViewChange = useCallback(() => {
+    if (!SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selectionSubject.data)) {
+      return;
+    }
+
+    selectionSubject.next(null);
+    selectionAnchorRef.current = null;
+    initialSelectionRef.current = null;
+    selectionDragRef.current = null;
+  }, [selectionSubject]);
 
   useEffect(() => {
     const removers = [
@@ -338,16 +357,23 @@ export const SequenceEditor = () => {
             cachedGridRange: cachedViewportRange,
             visibleGridRange: visibleGridRangeWithArguments.visibleGridRange.visible,
           })) {
-            const storeState = sequenceEditorStore.getState();
-            const overlayReadingFrame = storeState.readingMode !== READING_MODE.NUCLEOTIDE
-              ? storeState.readingFrame
-              : undefined;
-            const viewportCommand = editorService.viewport({
+            const bounds = {
               endCol: visibleGridRangeWithArguments.visibleGridRange.cache.endCol,
               endRow: visibleGridRangeWithArguments.visibleGridRange.cache.endRow,
               startCol: visibleGridRangeWithArguments.visibleGridRange.cache.startCol,
               startRow: visibleGridRangeWithArguments.visibleGridRange.cache.startRow,
-            }, overlayReadingFrame, abortController.signal);
+            };
+            const { readingFrame, readingMode } = sequenceEditorStore.getState();
+            const viewportReadingFrame = readingMode !== READING_MODE.NUCLEOTIDE
+              ? readingFrame
+              : undefined;
+            const viewportCommand = readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+              ? editorService.translate(bounds, readingFrame, abortController.signal)
+              : editorService.viewport(
+                bounds,
+                viewportReadingFrame,
+                abortController.signal,
+              );
             const viewportResult = await viewportCommand;
             if (!isActive || viewportCommand.abortSignal?.aborted) {
               return;
@@ -383,12 +409,15 @@ export const SequenceEditor = () => {
                 const overlayReadingFrame = storeState.readingMode !== READING_MODE.NUCLEOTIDE
                   ? storeState.readingFrame
                   : undefined;
-                const referenceRowCommand = editorService.viewport({
+                const referenceRowBounds = {
                   endCol: viewportResult.startCol + viewportResult.cols - 1,
                   endRow: referenceRow,
                   startCol: viewportResult.startCol,
                   startRow: referenceRow,
-                }, overlayReadingFrame, abortController.signal);
+                };
+                const referenceRowCommand = storeState.readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+                  ? editorService.translate(referenceRowBounds, storeState.readingFrame, abortController.signal)
+                  : editorService.viewport(referenceRowBounds, overlayReadingFrame, abortController.signal);
                 const referenceRowResult = await referenceRowCommand;
                 if (!isActive || referenceRowCommand.abortSignal?.aborted) {
                   return;
@@ -424,6 +453,7 @@ export const SequenceEditor = () => {
             if (drawState.isDiffHighlightingEnabled && !diffHighlightingReferenceRowResult) {
               return;
             }
+            const drawMeta = metaSubject.data;
             editorAssemblyRef.current = SequenceEditorUtil.drawCanvas({
               aminoAcidPalette: drawState.aminoAcidPalette,
               canvasElement: canvasRef.current,
@@ -432,7 +462,15 @@ export const SequenceEditor = () => {
               diffHighlightingReferenceRowResult,
               geometry: visibleGridRangeWithArguments.geometry,
               isDiffHighlightingEnabled: drawState.isDiffHighlightingEnabled,
-              meta: metaSubject.data,
+              meta: drawMeta
+                ? {
+                  ...drawMeta,
+                  alignmentWidth: SequenceEditorUtil.getDisplayAlignmentWidth(
+                    drawMeta.alignmentWidth,
+                    drawState.readingMode,
+                  ),
+                }
+                : drawMeta,
               nucleotidePalette: drawState.nucleotidePalette,
               readingFrame: drawState.readingFrame,
               readingMode: drawState.readingMode,
@@ -503,13 +541,14 @@ export const SequenceEditor = () => {
       visibleRangeRequestRef.current += 1;
       unsubscribeItems.forEach(unsubscribe => unsubscribe());
     };
-  }, [editorService, geometrySubject, metaSubject, selectionSubject, updateVisibleRange, visibleRangeSubject]);
+  }, [editorService, geometrySubject, metaSubject, selectionSubject, updateScrollbars, updateVisibleRange, visibleRangeSubject]);
 
   useEffect(() => {
     const unsubscribeItems = [
       sequenceEditorStore.subscribe((state, prevState) => {
         if (state.readingMode !== prevState.readingMode || state.readingFrame !== prevState.readingFrame) {
           cachedGridRangeWithViewPortResultRef.current = null;
+          updateScrollbars();
           updateVisibleRange();
         }
         if (state.nucleotidePalette !== prevState.nucleotidePalette || state.aminoAcidPalette !== prevState.aminoAcidPalette) {
@@ -564,6 +603,7 @@ export const SequenceEditor = () => {
 
     const removers = [
       register(KEYBOARD_SHORTCUTS.copySelection),
+      register(KEYBOARD_SHORTCUTS.deselect),
 
       // Expand selection with shift + arrow keys
       register(KEYBOARD_SHORTCUTS.expandSelectionLeft),
@@ -618,8 +658,9 @@ export const SequenceEditor = () => {
   }, []);
 
   const preventMutations = useCallback(() => {
-    if (sequenceEditorStore.getState().readingMode === READING_MODE.AMINO_ACIDS) {
-      sequenceEditorStore.getState().setLatestMessage('Mutations are not allowed in amino acid reading mode.');
+    const readingMode = sequenceEditorStore.getState().readingMode;
+    if (readingMode === READING_MODE.AMINO_ACIDS || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) {
+      sequenceEditorStore.getState().setLatestMessage('Editing is not allowed in amino acid reading mode.');
       return true;
     }
     return false;
@@ -1331,13 +1372,16 @@ export const SequenceEditor = () => {
           position: 'relative',
         }}
       >
-        <SequenceActionsBar />
+        <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />
         <SequenceEditorSearchBar />
       </Box>
       <Box
         onMouseUp={onContainerMouseUp}
         ref={containerRef}
         sx={{
+          '&:focus-visible': {
+            outline: 'none',
+          },
           height: `calc(100% - ${theme.spacing(3)})`,
           marginBottom: theme.spacing(3),
           position: 'relative',

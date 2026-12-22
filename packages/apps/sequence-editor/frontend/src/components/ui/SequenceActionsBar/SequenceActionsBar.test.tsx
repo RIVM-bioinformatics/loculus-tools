@@ -1,6 +1,5 @@
 import 'reflect-metadata';
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -12,6 +11,7 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 
 import { READING_MODE } from '../../../models/editor.models';
@@ -48,27 +48,61 @@ describe('SequenceActionsBar', () => {
     expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS);
   });
 
-  it('toggles difference highlighting only in supported modes', () => {
+  it('calls the pre-change handler before changing the reading mode', () => {
+    const onBeforeReadingViewChange = vi.fn(() => {
+      expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.NUCLEOTIDE);
+    });
+    render(
+      <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nucleotide' }));
+    expect(onBeforeReadingViewChange).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Amino acids' }));
+
+    expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
+    expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.AMINO_ACIDS);
+  });
+
+  it('calls the pre-change handler before changing the reading frame', () => {
+    const onBeforeReadingViewChange = vi.fn(() => {
+      expect(sequenceEditorStore.getState().readingFrame).toBe(1);
+    });
+    render(
+      <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Amino acids' }));
+    onBeforeReadingViewChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+
+    expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
+    expect(sequenceEditorStore.getState().readingFrame).toBe(2);
+  });
+
+  it('toggles difference highlighting in every reading mode', () => {
     render(
       <SequenceActionsBar />,
     );
 
-    const differenceButton = screen.getByRole('button', { name: 'Show differences' });
-    fireEvent.click(differenceButton);
+    fireEvent.click(screen.getByRole('button', { name: 'Show differences' }));
     expect(sequenceEditorStore.getState().isDiffHighlightingEnabled).toBe(true);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nucleotide + Amino acids' }));
-    expect(screen.queryByRole('button', { name: 'Show differences' })).toBeNull();
+    const readingModes = [
+      ['Nucleotide', READING_MODE.NUCLEOTIDE],
+      ['Nucleotide + Amino acids', READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS],
+      ['Amino acids', READING_MODE.AMINO_ACIDS],
+      ['Amino acids (condensed)', READING_MODE.AMINO_ACIDS_CONDENSED],
+    ] as const;
+    readingModes.forEach(([label, mode]) => {
+      fireEvent.click(screen.getByRole('button', { name: label }));
+      expect(sequenceEditorStore.getState().readingMode).toBe(mode);
+      expect(screen.getByRole('button', { name: 'Show differences' })).toBeTruthy();
+      expect(sequenceEditorStore.getState().isDiffHighlightingEnabled).toBe(true);
+    });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nucleotide' }));
-    expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.NUCLEOTIDE);
-    expect(screen.getByRole('button', { name: 'Show differences' })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Nucleotide + Amino acids' }));
-    expect(screen.queryByRole('button', { name: 'Show differences' })).toBeNull();
-
-    act(() => sequenceEditorStore.getState().setReadingMode(READING_MODE.AMINO_ACIDS_CONDENSED));
-    expect(screen.getByRole('button', { name: 'Show differences' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Amino acids (condensed)' }).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show differences' }));
+    expect(sequenceEditorStore.getState().isDiffHighlightingEnabled).toBe(false);
   });
 });

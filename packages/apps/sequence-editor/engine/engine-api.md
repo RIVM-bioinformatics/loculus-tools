@@ -626,7 +626,7 @@ try {
 | `"MoveNoGapTarget"` | `moveHorizontal()` | No gap adjacent to the block in the move direction. |
 | `"InvalidAlphabet"` | `load()` | A sequence contains a character outside IUPAC nucleotides and `-`; the rejected load is atomic. |
 | `"InvalidFastaFormat"` | `load()` | Sequence data appears before the first FASTA header. |
-| `"InvalidReadingFrame"` | `translate()` | Reading frame is not 0, 1, or 2; context includes `frame`. |
+| `"InvalidReadingFrame"` | `translate()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
 | `"InvalidViewport"` | `viewport()`, `translate()` | Bounds are invalid or the requested/resulting slice exceeds the shared buffer capacity; context includes `row` and `col` (and `frame` for translation). |
 | `"StaleRevision"` | `applyAlignedFasta()` | The engine `revision` changed between exporting FASTA and applying the aligned result. |
 | `"UnexpectedRuntimeError"` | Worker request handling | An unrecognized engine or runtime exception occurred; the message describes the failure. |

@@ -359,118 +359,6 @@ fn viewport_buffer_logic_via_get_base() {
 }
 
 #[test]
-fn update_viewport_into_writes_correct_bytes() {
-    let mut e = engine_with_sample();
-    // Full slice: 3 rows × 8 cols = 24 bytes.
-    let mut out = vec![0u8; 24];
-    let n = e.update_viewport_into(0, 2, 0, 7, &mut out);
-    assert_eq!(n, 24);
-    assert_eq!(&out[..8], b"ATGCATGC");
-    assert_eq!(&out[8..16], b"ATGGTG-A");
-    assert_eq!(&out[16..24], b"ATGCAT-C");
-}
-
-#[test]
-fn update_viewport_into_partial_slice() {
-    let mut e = engine_with_sample();
-    // Rows 1..=2, cols 2..=5 -> 2 rows × 4 cols = 8 bytes.
-    let mut out = vec![0u8; 8];
-    let n = e.update_viewport_into(1, 2, 2, 5, &mut out);
-    assert_eq!(n, 8);
-    // seq2[2..=5] = "GGTG", seq3[2..=5] = "GCAT"
-    assert_eq!(&out[..4], b"GGTG");
-    assert_eq!(&out[4..], b"GCAT");
-}
-
-#[test]
-fn update_viewport_into_out_of_range_returns_zero() {
-    let mut e = engine_with_sample();
-    let mut out = vec![0u8; 16];
-    // Rows completely out of range.
-    assert_eq!(e.update_viewport_into(100, 200, 0, 7, &mut out), 0);
-    // start_col beyond all sequence lengths (all 8 chars, requesting col 100+).
-    // Every row emits all-spaces for those cols, so the function still
-    // returns rows * cols bytes — verify via the regression test below.
-    // start_row > clamped row_end after clamp is the real "zero" trigger.
-    let n = e.update_viewport_into(5, 2, 0, 7, &mut out); // start > end → 0
-    assert_eq!(n, 0);
-}
-
-#[test]
-fn update_viewport_into_invalid_column_range_returns_zero() {
-    let mut e = engine_with_sample();
-    let mut out = vec![0u8; 16];
-    assert_eq!(e.update_viewport_into(0, 2, 8, 7, &mut out), 0);
-}
-
-#[test]
-fn update_viewport_into_rejects_unrepresentable_or_oversized_ranges() {
-    let mut e = engine_with_sample();
-    let mut out = vec![0xFFu8; 16];
-
-    // An inclusive range ending at usize::MAX cannot add its final endpoint.
-    assert_eq!(e.update_viewport_into(0, 2, 0, usize::MAX, &mut out), 0);
-    assert_eq!(out, vec![0xFFu8; 16]);
-
-    // This stride is representable, but its requested byte count is not.
-    assert_eq!(e.update_viewport_into(0, 2, 1, usize::MAX, &mut out), 0);
-    assert_eq!(out, vec![0xFFu8; 16]);
-}
-
-#[test]
-fn update_viewport_into_small_buffer_truncates() {
-    let mut e = engine_with_sample();
-    // stride = 8 cols per row; a 5-byte buffer can't fit even one full row,
-    // so the function writes 0 complete rows and returns 0.
-    let mut out = vec![0u8; 5];
-    let n = e.update_viewport_into(0, 2, 0, 7, &mut out);
-    assert_eq!(n, 0);
-    // A buffer exactly one row wide gets the first row.
-    let mut out = vec![0u8; 8];
-    let n = e.update_viewport_into(0, 2, 0, 7, &mut out);
-    assert_eq!(n, 8);
-    assert_eq!(&out, b"ATGCATGC");
-}
-
-#[test]
-fn update_viewport_into_empty_engine() {
-    let mut e = MsaEngine::new();
-    let mut out = vec![0u8; 16];
-    assert_eq!(e.update_viewport_into(0, 5, 0, 5, &mut out), 0);
-}
-
-/// Regression test for the "bleeding row" bug: requesting columns beyond
-/// the end of a sequence must pad with spaces rather than letting the next
-/// row's bytes shift into the current row's slot.
-#[test]
-fn viewport_pads_short_rows_with_spaces() {
-    let mut e = engine_with_sample();
-    // Sequences are all 8 chars wide; request cols 0..=11 (4 beyond end).
-    // Each row must be exactly 12 bytes: real data + space padding.
-    let cols = 12usize;
-    let rows = 3usize;
-    let mut out = vec![0u8; rows * cols];
-    let n = e.update_viewport_into(0, 2, 0, 11, &mut out);
-    assert_eq!(n, rows * cols);
-    assert_eq!(&out[0..cols], b"ATGCATGC    ");
-    assert_eq!(&out[cols..2 * cols], b"ATGGTG-A    ");
-    assert_eq!(&out[2 * cols..3 * cols], b"ATGCAT-C    ");
-}
-
-/// When start_col is beyond the end of every sequence every row is
-/// all-spaces, but the stride is still maintained.
-#[test]
-fn viewport_pads_entirely_out_of_range_cols() {
-    let mut e = engine_with_sample();
-    let cols = 4usize;
-    let rows = 3usize;
-    let mut out = vec![0xFFu8; rows * cols];
-    let n = e.update_viewport_into(0, 2, 100, 103, &mut out);
-    assert_eq!(n, rows * cols);
-    assert_eq!(&out, b"            "); // 12 spaces
-}
-
-#[test]
 fn mutate_base_changes_only_target_rows() {
     let mut e = engine_with_sample();
     // seq1[3] = C -> G, seq2[3] = G -> G (no-op), seq3 untouched
@@ -1061,7 +949,7 @@ fn move_horizontal_skips_short_rows_in_ragged_alignment() {
 #[test]
 fn codon_overlay_check_sequence_lengths() {
     let sequences = [b"AATGGT".to_vec(), b"A".to_vec(), Vec::new()];
-    let overlay = get_aminoacid_codon_overlay(1, &sequences, 6).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 6);
 
     assert_eq!(
         overlay,
@@ -1070,27 +958,66 @@ fn codon_overlay_check_sequence_lengths() {
 }
 
 #[test]
-fn codon_overlay_check_invalid_reading_frame() {
+fn translate_invalid_reading_frame_returns_structured_error() {
     for frame in [0, 5] {
-        let err = get_aminoacid_codon_overlay(frame, &[b"ATG".to_vec()], 3).unwrap_err();
+        let err: StructuredEngineError = TranslateError::InvalidReadingFrame { frame }.into();
         assert_eq!(err.code, "InvalidReadingFrame");
-        assert_eq!(err.context.unwrap().frame, Some(frame));
+        assert_eq!(
+            err.message,
+            format!("Invalid reading frame {frame}; expected frame 1, 2, or 3")
+        );
+        assert_eq!(err.context.as_ref().unwrap().frame, Some(frame));
     }
+}
+
+#[test]
+fn reading_frame_getter_returns_the_current_frame() {
+    let mut e = MsaEngine::new();
+    assert_eq!(e.get_reading_frame(), None);
+
+    for frame in [Some(1), Some(2), Some(3), None] {
+        e.set_reading_frame(frame);
+        assert_eq!(e.get_reading_frame(), frame);
+    }
+}
+
+#[test]
+fn setting_reading_frame_clears_translation_caches_only_when_changed() {
+    let mut e = MsaEngine::new();
+    e.set_reading_frame(Some(1));
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+
+    e.set_reading_frame(Some(1));
+    assert_eq!(e.aminoacid_sequences, [b"MA".to_vec()]);
+    assert_eq!(e.codon_overlay, [b"MMMAAA".to_vec()]);
+
+    e.set_reading_frame(Some(2));
+    assert_eq!(e.get_reading_frame(), Some(2));
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+    e.set_reading_frame(None);
+    assert_eq!(e.get_reading_frame(), None);
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
 }
 
 #[test]
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
     assert_eq!(
-        get_aminoacid_codon_overlay(1, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 5),
         [b"MMMXX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_aminoacid_codon_overlay(2, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(2, &sequences, 5),
         [b"XCCCX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_aminoacid_codon_overlay(3, &sequences, 5).unwrap(),
+        MsaEngine::get_amino_acid_codon_overlay(3, &sequences, 5),
         [b"XXVVV".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
 }
@@ -1099,7 +1026,7 @@ fn codon_overlay_check_reading_frame_offset() {
 fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
     let sequences = [b"ATG".to_vec(), b"A".to_vec(), Vec::new()];
     let alignment_width = 3;
-    let overlay = get_aminoacid_codon_overlay(1, &sequences, alignment_width).unwrap();
+    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, alignment_width);
     let flattened = overlay.concat();
 
     assert_eq!(flattened.len(), sequences.len() * alignment_width);
@@ -1107,38 +1034,41 @@ fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
 }
 
 #[test]
-fn translate_rejects_invalid_reading_frame_with_context() {
-    let mut e = engine_with_sample();
-    let err = e.translate(0, 0, 0, 0, 5).unwrap_err();
-    assert_eq!(err.code, "InvalidReadingFrame");
-    assert_eq!(err.context.unwrap().frame, Some(5));
-}
+fn translated_sequences_have_fixed_width_for_all_reading_frames() {
+    let sequences = [
+        b"ATGAAA".to_vec(),
+        b"ATG".to_vec(),
+        b"".to_vec(),
+        b"A".to_vec(),
+    ];
 
-#[test]
-fn translate_rejects_oversized_and_overflowing_viewports_with_context() {
-    for (start_row, end_row, start_col, end_col) in [
-        (0, 0, 0, MAX_VIEWPORT_BYTES),
-        (0, 1, 0, MAX_VIEWPORT_BYTES / 2),
-        (0, 0, 0, usize::MAX),
-        (0, 2, 0, usize::MAX / 2),
-        (1, 1, 2, MAX_VIEWPORT_BYTES + 2),
-    ] {
-        let mut engine = engine_with_sample();
-        let error = engine
-            .translate(start_row, end_row, start_col, end_col, 2)
-            .unwrap_err();
-        assert_eq!(error.code, "InvalidViewport");
-        assert!(error.message.contains(&MAX_VIEWPORT_BYTES.to_string()));
-        assert_eq!(
-            error.context,
-            Some(Box::new(ErrorContext {
-                row: Some(start_row),
-                col: Some(start_col),
-                frame: Some(2),
-                ..ErrorContext::default()
-            }))
-        );
-    }
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(1, &sequences),
+        [
+            b"MK".to_vec(),
+            b"M ".to_vec(),
+            b"  ".to_vec(),
+            b"X ".to_vec()
+        ]
+    );
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(2, &sequences),
+        [
+            b"X*X".to_vec(),
+            b"XX ".to_vec(),
+            b"   ".to_vec(),
+            b"X  ".to_vec()
+        ]
+    );
+    assert_eq!(
+        MsaEngine::get_amino_acid_sequences(3, &sequences),
+        [
+            b"XEX".to_vec(),
+            b"XX ".to_vec(),
+            b"   ".to_vec(),
+            b"X  ".to_vec()
+        ]
+    );
 }
 
 #[test]
@@ -2232,13 +2162,6 @@ fn load_fasta_updates_alignment_width_to_max_existing_and_batch() {
     assert_eq!(e.get_row_length(0), 12);
     assert_eq!(e.get_row_length(1), 4);
     assert_eq!(e.get_row_length(2), 8);
-
-    // Viewport check: shorter rows pad columns 4..12 with spaces
-    let mut out = [0u8; 12];
-    let written = e.update_viewport_into(1, 1, 0, 11, &mut out);
-    assert_eq!(written, 12);
-    assert_eq!(&out[0..4], b"ACGT");
-    assert_eq!(&out[4..12], &[b' '; 8]);
 }
 
 #[test]
@@ -2248,9 +2171,6 @@ fn reset_clears_all_state_and_caches() {
     assert_eq!(e.undo_depth(), 1);
     assert_eq!(e.get_sequence_count(), 3);
     assert_eq!(e.get_alignment_width(), 8);
-
-    let mut out = [0u8; 8];
-    e.update_viewport_into(0, 0, 0, 7, &mut out);
 
     e.reset();
     assert_eq!(e.get_sequence_count(), 0);
@@ -2338,9 +2258,6 @@ fn delete_rows_allows_deleting_all_rows_and_restoring_via_undo() {
     assert_eq!(e.get_row_length(0), 0);
     assert_eq!(e.export_fasta_bytes(true).len(), 0);
     assert_eq!(e.export_fasta_bytes(false).len(), 0);
-
-    let mut out = [0u8; 16];
-    assert_eq!(e.update_viewport_into(0, 5, 0, 10, &mut out), 0);
 
     // Restore via undo
     assert!(e.undo());

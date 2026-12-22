@@ -142,6 +142,7 @@ pub(crate) fn push_to_undo_stack(engine: &mut MsaEngine, cmd: UndoCommand) {
     push_to_undo_bounded(engine, cmd);
     engine.revision = engine.revision.wrapping_add(1);
     engine.aminoacid_sequences.clear();
+    engine.codon_overlay.clear();
 }
 
 pub(crate) fn apply_undo_action(engine: &mut MsaEngine) -> bool {
@@ -382,6 +383,7 @@ pub(crate) fn apply_undo_action(engine: &mut MsaEngine) -> bool {
     push_to_redo_bounded(engine, redo_cmd);
     engine.revision = engine.revision.wrapping_add(1);
     engine.aminoacid_sequences.clear();
+    engine.codon_overlay.clear();
     true
 }
 
@@ -643,6 +645,7 @@ pub(crate) fn apply_redo_action(engine: &mut MsaEngine) -> bool {
     }
     engine.revision = engine.revision.wrapping_add(1);
     engine.aminoacid_sequences.clear();
+    engine.codon_overlay.clear();
     true
 }
 

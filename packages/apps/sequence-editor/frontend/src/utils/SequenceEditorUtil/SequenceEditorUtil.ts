@@ -43,6 +43,13 @@ type CellRenderConfig = {
   readingMode: READING_MODE;
 };
 
+type DiffCellRenderData = {
+  backgroundLabel: string;
+  colorByte: number;
+  foregroundLabel: string;
+  label: string;
+};
+
 type DiffHighlightingResult = {
   kind: 'equal' | 'missing';
   label: string;
@@ -225,6 +232,7 @@ export class SequenceEditorUtil {
         }
       }
 
+      context.font = '12px monospace';
       const cellSearchState = SequenceEditorUtil.drawCells({
         bytes,
         cellHeight,
@@ -439,6 +447,12 @@ export class SequenceEditorUtil {
     }
 
     return null;
+  }
+
+  public static getDisplayAlignmentWidth(alignmentWidth: number, readingMode: READING_MODE): number {
+    return readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+      ? Math.ceil(alignmentWidth / 3)
+      : alignmentWidth;
   }
 
   public static getExpandedSelection(currentSelection: EditorSelection, initialSelection: EditorSelection, direction: EDITOR_DIRECTION, metaData: EngineMeta): EditorSelection | null {
@@ -1246,6 +1260,10 @@ export class SequenceEditorUtil {
     });
   }
 
+  public static shouldClearSelectionOnReadingViewChange(selection: EditorSelection | null): boolean {
+    return selection?.cells !== undefined || Boolean(selection?.cols?.length);
+  }
+
   /**
   * Helper that wraps a canvas drawing callback with a DPR-aware transform, then
   * restores the context to its pre-call state.
@@ -1319,7 +1337,7 @@ export class SequenceEditorUtil {
     let cellBackground = colors.background;
     if (colorByte === undefined) {
       cellBackground = '#e9eef2';
-    } else if (label === ' ') {
+    } else if (colorByte === (' '.codePointAt(0) ?? 32)) {
       cellBackground = '#f7f8f9';
     }
     let cellForeground = colors.foreground;
@@ -1464,6 +1482,63 @@ export class SequenceEditorUtil {
     return ctx;
   }
 
+  private static getCellDiffHighlightingResult({
+    cellCol,
+    cellRow,
+    diffCellByte,
+    diffHighlightingReferenceRow,
+    diffHighlightingReferenceRowResult,
+    isDiffHighlightingEnabled,
+    meta,
+    readingMode,
+  }: {
+    cellCol: number;
+    cellRow: number;
+    diffCellByte: number | undefined;
+    diffHighlightingReferenceRow: number;
+    diffHighlightingReferenceRowResult: EngineViewportResult | null;
+    isDiffHighlightingEnabled: boolean;
+    meta: EngineMeta;
+    readingMode: READING_MODE;
+  }): DiffHighlightingResult | null {
+    if (!isDiffHighlightingEnabled || !diffHighlightingReferenceRowResult) {
+      return null;
+    }
+
+    const referenceCharacter = SequenceEditorUtil.getReferenceCharacter({
+      cellCol,
+      diffHighlightingReferenceRow,
+      diffHighlightingReferenceRowResult,
+      meta,
+      readingMode,
+    });
+
+    return SequenceEditorUtil.getDiffHighlightingResult({
+      cellCharacter: diffCellByte === undefined ? undefined : String.fromCodePoint(diffCellByte),
+      isEnabled: isDiffHighlightingEnabled,
+      isReferenceRow: cellRow === diffHighlightingReferenceRow,
+      referenceCharacter,
+    });
+  }
+
+  private static getCellOverlayByte({
+    aminoAcidCodonOverlay,
+    cellCol,
+    cellRow,
+    meta,
+  }: {
+    aminoAcidCodonOverlay: Uint8Array | undefined;
+    cellCol: number;
+    cellRow: number;
+    meta: EngineMeta;
+  }): number | undefined {
+    if (aminoAcidCodonOverlay && cellRow < meta.sequenceCount && cellCol < meta.alignmentWidth) {
+      return aminoAcidCodonOverlay[cellRow * meta.alignmentWidth + cellCol];
+    }
+
+    return undefined;
+  }
+
   private static getCellRenderConfig({
     aminoAcidCodonOverlay,
     aminoAcidPalette,
@@ -1486,7 +1561,10 @@ export class SequenceEditorUtil {
     readingMode?: READING_MODE;
   }): CellRenderConfig {
     const requestedReadingMode = readingMode ?? READING_MODE.NUCLEOTIDE;
-    const effectiveReadingMode = aminoAcidCodonOverlay && requestedReadingMode !== READING_MODE.NUCLEOTIDE
+    const effectiveReadingMode = (
+      aminoAcidCodonOverlay
+      || requestedReadingMode === READING_MODE.AMINO_ACIDS_CONDENSED
+    ) && requestedReadingMode !== READING_MODE.NUCLEOTIDE
       ? requestedReadingMode
       : READING_MODE.NUCLEOTIDE;
     return {
@@ -1532,13 +1610,18 @@ export class SequenceEditorUtil {
       readingMode,
     } = cellRenderConfig;
     const nucleotideByte = bytes[row * cols + col];
-    let overlayByte: number | undefined;
-    if (aminoAcidCodonOverlay && cellRow < meta.sequenceCount && cellCol < meta.alignmentWidth) {
-      overlayByte = aminoAcidCodonOverlay[cellRow * meta.alignmentWidth + cellCol];
-    }
+    const overlayByte = SequenceEditorUtil.getCellOverlayByte({
+      aminoAcidCodonOverlay,
+      cellCol,
+      cellRow,
+      meta,
+    });
     const usesAminoAcidPalette = readingMode === READING_MODE.AMINO_ACIDS
-      || readingMode === READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS;
-    let backgroundByte = usesAminoAcidPalette ? overlayByte : nucleotideByte;
+      || readingMode === READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS
+      || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED;
+    const backgroundByte = usesAminoAcidPalette && readingMode !== READING_MODE.AMINO_ACIDS_CONDENSED
+      ? overlayByte
+      : nucleotideByte;
     let labelByte: number | undefined = nucleotideByte;
     if (readingMode === READING_MODE.AMINO_ACIDS) {
       labelByte = overlayByte;
@@ -1550,6 +1633,7 @@ export class SequenceEditorUtil {
         labelByte = undefined;
       }
     }
+    const diffCellByte = readingMode === READING_MODE.AMINO_ACIDS ? overlayByte : labelByte;
     let label = labelByte === undefined ? '' : String.fromCharCode(labelByte);
     let backgroundLabel = backgroundByte === undefined ? '' : String.fromCharCode(backgroundByte);
     let foregroundLabel = label;
@@ -1559,51 +1643,27 @@ export class SequenceEditorUtil {
       : backgroundPalette;
     let colorByte = backgroundByte;
 
-    if (isDiffHighlightingEnabled && diffHighlightingReferenceRowResult) {
-      const referenceRowOffset = diffHighlightingReferenceRow - diffHighlightingReferenceRowResult.startRow;
-      const referenceColumnOffset = cellCol - diffHighlightingReferenceRowResult.startCol;
-      const hasReferenceCell = referenceRowOffset >= 0
-        && referenceRowOffset < diffHighlightingReferenceRowResult.rows
-        && referenceColumnOffset >= 0
-        && referenceColumnOffset < diffHighlightingReferenceRowResult.cols;
-      const referenceNucleotideByte = hasReferenceCell
-        ? diffHighlightingReferenceRowResult.bytes[referenceRowOffset * diffHighlightingReferenceRowResult.cols + referenceColumnOffset]
-        : undefined;
-      const referenceAminoAcidByte = diffHighlightingReferenceRowResult.aminoAcidCodonOverlay?.[
-        diffHighlightingReferenceRow * meta.alignmentWidth + cellCol
-      ];
-      const referenceByte = readingMode === READING_MODE.AMINO_ACIDS
-        ? referenceAminoAcidByte
-        : referenceNucleotideByte;
-      let referenceCharacter: string | undefined;
-      if (
-        referenceNucleotideByte !== undefined
-        && referenceNucleotideByte !== ' '.charCodeAt(0)
-        && referenceByte !== undefined
-      ) {
-        referenceCharacter = String.fromCharCode(referenceByte);
-      }
-      const diffHighlightingResult = SequenceEditorUtil.getDiffHighlightingResult({
-        cellCharacter: labelByte === undefined ? undefined : String.fromCharCode(labelByte),
-        isEnabled: isDiffHighlightingEnabled,
-        isReferenceRow: cellRow === diffHighlightingReferenceRow,
-        referenceCharacter,
-      });
-
-      if (diffHighlightingResult) {
-        label = diffHighlightingResult.label;
-        if (diffHighlightingResult.kind === 'missing') {
-          backgroundByte = NucleotideSymbol.GAP.charCodeAt(0);
-          backgroundLabel = NucleotideSymbol.GAP;
-          foregroundLabel = NucleotideSymbol.GAP;
-          colorByte = backgroundByte;
-        } else {
-          backgroundByte = NucleotideSymbol.NO_DIFF.charCodeAt(0);
-          backgroundLabel = NucleotideSymbol.NO_DIFF;
-          foregroundLabel = NucleotideSymbol.NO_DIFF;
-          colorByte = backgroundByte;
-        }
-      }
+    const diffHighlightingResult = SequenceEditorUtil.getCellDiffHighlightingResult({
+      cellCol,
+      cellRow,
+      diffCellByte,
+      diffHighlightingReferenceRow,
+      diffHighlightingReferenceRowResult,
+      isDiffHighlightingEnabled,
+      meta,
+      readingMode,
+    });
+    const diffCellRenderData = SequenceEditorUtil.getDiffCellRenderData({
+      diffHighlightingResult,
+      label,
+      labelByte,
+      readingMode,
+    });
+    if (diffCellRenderData) {
+      label = diffCellRenderData.label;
+      backgroundLabel = diffCellRenderData.backgroundLabel;
+      foregroundLabel = diffCellRenderData.foregroundLabel;
+      colorByte = diffCellRenderData.colorByte;
     }
 
     const backgroundColors = PaletteUtil.paletteEntryFor(backgroundPalette, backgroundLabel);
@@ -1623,6 +1683,76 @@ export class SequenceEditorUtil {
       colors,
       label,
     };
+  }
+
+  private static getDiffCellRenderData({
+    diffHighlightingResult,
+    label,
+    labelByte,
+    readingMode,
+  }: {
+    diffHighlightingResult: DiffHighlightingResult | null;
+    label: string;
+    labelByte: number | undefined;
+    readingMode: READING_MODE;
+  }): DiffCellRenderData | null {
+    if (!diffHighlightingResult) {
+      return null;
+    }
+
+    const isMissingReference = diffHighlightingResult.kind === 'missing';
+    const marker = isMissingReference ? NucleotideSymbol.GAP : NucleotideSymbol.NO_DIFF;
+    const markerByte = marker.codePointAt(0) ?? 0;
+    const shouldShowDiffLabel = isMissingReference
+      || readingMode !== READING_MODE.AMINO_ACIDS
+      || labelByte !== undefined;
+
+    return {
+      backgroundLabel: marker,
+      colorByte: markerByte,
+      foregroundLabel: marker,
+      label: shouldShowDiffLabel ? diffHighlightingResult.label : label,
+    };
+  }
+
+  private static getReferenceCharacter({
+    cellCol,
+    diffHighlightingReferenceRow,
+    diffHighlightingReferenceRowResult,
+    meta,
+    readingMode,
+  }: {
+    cellCol: number;
+    diffHighlightingReferenceRow: number;
+    diffHighlightingReferenceRowResult: EngineViewportResult;
+    meta: EngineMeta;
+    readingMode: READING_MODE;
+  }): string | undefined {
+    const referenceRowOffset = diffHighlightingReferenceRow - diffHighlightingReferenceRowResult.startRow;
+    const referenceColumnOffset = cellCol - diffHighlightingReferenceRowResult.startCol;
+    const hasReferenceCell = referenceRowOffset >= 0
+      && referenceRowOffset < diffHighlightingReferenceRowResult.rows
+      && referenceColumnOffset >= 0
+      && referenceColumnOffset < diffHighlightingReferenceRowResult.cols;
+    const referenceNucleotideByte = hasReferenceCell
+      ? diffHighlightingReferenceRowResult.bytes[referenceRowOffset * diffHighlightingReferenceRowResult.cols + referenceColumnOffset]
+      : undefined;
+    const referenceAminoAcidByte = diffHighlightingReferenceRowResult.aminoAcidCodonOverlay?.[
+      diffHighlightingReferenceRow * meta.alignmentWidth + cellCol
+    ];
+    const referenceByte = readingMode === READING_MODE.AMINO_ACIDS
+      ? referenceAminoAcidByte
+      : referenceNucleotideByte;
+
+    if (
+      referenceNucleotideByte === undefined
+      || referenceNucleotideByte === (' '.codePointAt(0) ?? 32)
+      || referenceByte === undefined
+    ) {
+      return undefined;
+    }
+
+    return String.fromCodePoint(referenceByte);
   }
 
   private static searchHitAt(result: null | SearchResult, index: number): null | SearchMatch {

@@ -36,7 +36,6 @@ export const AMINO_ACID_SYMBOLS = [
   'L',
   'M',
   'N',
-  '•',
   'P',
   'Q',
   'R',
@@ -45,7 +44,8 @@ export const AMINO_ACID_SYMBOLS = [
   'V',
   'W',
   'Y',
-  'X',
   '*',
+  '•',
   '-',
+  'X',
 ] as const;

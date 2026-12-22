@@ -12,6 +12,29 @@ import type {
   ViewportBounds,
 } from '../../../models/editor.models';
 
+
+const getReadingFrame = (engine: MsaEngine): number => {
+  const readingFrame = engine.get_reading_frame();
+  if (readingFrame === undefined) {
+    throw new Error('Reading frame has not been set');
+  }
+  if (!Number.isInteger(readingFrame) || readingFrame < 1 || readingFrame > 3) {
+    throw new RangeError('Expected reading frame 1, 2, or 3');
+  }
+  return readingFrame;
+};
+
+const getAminoAcidCodonOverlay = (engine: MsaEngine, readingFrame: number): Uint8Array => {
+  const overlay = engine.codon_overlay(readingFrame);
+  const expectedByteLength = engine.get_sequence_count() * engine.get_alignment_width();
+  if (overlay.byteLength !== expectedByteLength) {
+    throw new Error(
+      `Codon overlay returned ${overlay.byteLength} bytes; expected ${expectedByteLength}`,
+    );
+  }
+  return overlay;
+};
+
 /**
  * MSA engine Web Worker.
  *
@@ -184,7 +207,11 @@ export class EngineWorker implements EngineWorkerApi {
   public async mutate(rows: number[], columns: number[], base: string): Promise<boolean> {
     const engine = await this.requireEngine();
     return this.runRevisionTrackedOperation(engine, () => {
-      engine.mutate_base(this.toRowIndices(rows), this.toRowIndices(columns), base.charCodeAt(0));
+      engine.mutate_base(
+        this.toRowIndices(rows),
+        this.toRowIndices(columns),
+        base.codePointAt(0) ?? 0,
+      );
     });
   }
 
@@ -211,14 +238,56 @@ export class EngineWorker implements EngineWorkerApi {
   public async translate(bounds: ViewportBounds, readingFrame: number): Promise<EngineViewportResult> {
     const engine = await this.requireEngine();
     this.validateBounds(bounds);
-    const bytes = engine.translate(
-      bounds.startRow,
-      bounds.endRow,
-      bounds.startCol,
-      bounds.endCol,
-      readingFrame,
-    );
-    return this.buildViewportResult(bytes, bounds);
+    if (!Number.isInteger(readingFrame) || readingFrame < 1 || readingFrame > 3) {
+      throw new RangeError('Expected reading frame 1, 2, or 3');
+    }
+
+    engine.set_include_codon_map(false);
+    engine.set_include_translation_map(true);
+    engine.set_reading_frame(readingFrame);
+    const activeReadingFrame = getReadingFrame(engine);
+    const translatedBytes = engine.translate(activeReadingFrame);
+    const sequenceCount = engine.get_sequence_count();
+    const nucleotideAlignmentWidth = engine.get_alignment_width();
+    const frameOffset = Math.min(activeReadingFrame - 1, nucleotideAlignmentWidth);
+    const translatedAlignmentWidth =
+      Math.floor((frameOffset + 1) / 2)
+      + Math.ceil((nucleotideAlignmentWidth - frameOffset) / 3);
+    const endRow = Math.min(bounds.endRow, sequenceCount - 1);
+    const endCol = Math.min(bounds.endCol, translatedAlignmentWidth - 1);
+
+    if (bounds.startRow > endRow || bounds.startCol > endCol) {
+      return {
+        bytes: new Uint8Array(),
+        cols: 0,
+        rows: 0,
+        startCol: bounds.startCol,
+        startRow: bounds.startRow,
+      };
+    }
+
+    const cols = endCol - bounds.startCol + 1;
+    const rows = endRow - bounds.startRow + 1;
+    const expectedByteLength = sequenceCount * translatedAlignmentWidth;
+    if (translatedBytes.byteLength !== expectedByteLength) {
+      throw new Error(
+        `Translation returned ${translatedBytes.byteLength} bytes; expected ${expectedByteLength}`,
+      );
+    }
+
+    const bytes = new Uint8Array(rows * cols);
+    for (let row = 0; row < rows; row++) {
+      const sourceStart = (bounds.startRow + row) * translatedAlignmentWidth + bounds.startCol;
+      bytes.set(translatedBytes.subarray(sourceStart, sourceStart + cols), row * cols);
+    }
+
+    return {
+      bytes,
+      cols,
+      rows,
+      startCol: bounds.startCol,
+      startRow: bounds.startRow,
+    };
   }
 
   public async undo(): Promise<boolean> {
@@ -233,32 +302,71 @@ export class EngineWorker implements EngineWorkerApi {
       throw new RangeError('Expected overlay reading frame 1, 2, or 3');
     }
 
-    const viewportResult: readonly unknown[] = engine.update_viewport(
+    engine.set_include_translation_map(false);
+    engine.set_include_codon_map(overlayReadingFrame !== undefined);
+    engine.set_reading_frame(overlayReadingFrame);
+    const activeReadingFrame = engine.get_reading_frame();
+    const bytes = engine.update_viewport(
       bounds.startRow,
       bounds.endRow,
       bounds.startCol,
       bounds.endCol,
-      overlayReadingFrame !== undefined,
-      overlayReadingFrame ?? 1,
     );
-    const [bytes, overlayBytes] = viewportResult;
-    if (!(bytes instanceof Uint8Array) || !(overlayBytes instanceof Uint8Array)) {
-      throw new TypeError('Expected two Uint8Arrays from the viewport engine');
+    if (!(bytes instanceof Uint8Array)) {
+      throw new TypeError('Expected a Uint8Array from the viewport engine');
     }
 
-    const viewport = this.buildViewportResult(bytes, bounds);
-    if (overlayReadingFrame !== undefined) {
-      viewport.aminoAcidCodonOverlay = overlayBytes;
+    const viewport = this.buildViewportResult(
+      bytes,
+      bounds,
+      engine.get_alignment_width(),
+      engine.get_sequence_count(),
+    );
+    if (engine.get_include_codon_map()) {
+      if (activeReadingFrame === undefined) {
+        throw new Error('Reading frame has not been set');
+      }
+      viewport.aminoAcidCodonOverlay = getAminoAcidCodonOverlay(
+        engine,
+        activeReadingFrame,
+      );
     }
     return viewport;
   }
 
   /** Builds a fixed-stride viewport result from the engine's returned bytes. */
-  private buildViewportResult(bytes: Uint8Array, bounds: ViewportBounds): EngineViewportResult {
+  private buildViewportResult(
+    bytes: Uint8Array,
+    bounds: ViewportBounds,
+    alignmentWidth: number,
+    sequenceCount: number,
+  ): EngineViewportResult {
     const columns = bounds.endCol - bounds.startCol + 1;
-    const rows = columns > 0 ? Math.floor(bytes.byteLength / columns) : 0;
+    const endRow = Math.min(bounds.endRow, sequenceCount - 1);
+    const rows = Math.max(0, endRow - bounds.startRow + 1);
+    const expectedByteLength = rows * alignmentWidth;
+    if (!Number.isSafeInteger(expectedByteLength) || bytes.byteLength !== expectedByteLength) {
+      throw new Error(
+        `Viewport returned ${bytes.byteLength} bytes; expected ${expectedByteLength} full-row bytes`,
+      );
+    }
+
+    const viewportBuffer = new Uint8Array(rows * columns);
+    viewportBuffer.fill(' '.codePointAt(0) ?? 32);
+    const sourceStartCol = Math.min(bounds.startCol, alignmentWidth);
+    const visibleSequenceColumns = Math.min(columns, alignmentWidth - sourceStartCol);
+    if (visibleSequenceColumns > 0) {
+      for (let row = 0; row < rows; row++) {
+        const sourceStart = row * alignmentWidth + sourceStartCol;
+        viewportBuffer.set(
+          bytes.subarray(sourceStart, sourceStart + visibleSequenceColumns),
+          row * columns,
+        );
+      }
+    }
+
     return {
-      bytes,
+      bytes: viewportBuffer,
       cols: columns,
       rows,
       startCol: bounds.startCol,

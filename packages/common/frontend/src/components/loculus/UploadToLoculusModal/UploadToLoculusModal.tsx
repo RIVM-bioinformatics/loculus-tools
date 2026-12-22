@@ -198,6 +198,11 @@ export const UploadToLoculusModal = withDialog<UploadToLoculusModalProps, Upload
               <Alert severity={'info'}>
                 {`${validation.revisedSequences.sequenceCount} sequence(s) and the matching metadata will be uploaded to Loculus.`}
               </Alert>
+              {urlService.hasReturnParams() && (
+                <Alert severity={'warning'}>
+                  {`Before uploading, verify this destination: ${new URL(urlService.data.returnUrl).origin}`}
+                </Alert>
+              )}
               {validation.revisedSequences.removedSequences.length > 0 && (
                 <Alert severity={'warning'}>
                   {`Sequences removed during editing and therefore not uploaded: ${validation.revisedSequences.removedSequences.length}`}

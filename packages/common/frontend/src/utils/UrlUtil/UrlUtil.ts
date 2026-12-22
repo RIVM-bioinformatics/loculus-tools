@@ -39,9 +39,17 @@ export class UrlUtil {
     } catch {
       return false;
     }
-    if (urlObject.protocol !== 'http:' && urlObject.protocol !== 'https:') {
+    if (urlObject.username !== '' || urlObject.password !== '' || urlObject.hash !== '') {
       return false;
     }
-    return true;
+    if (urlObject.protocol === 'https:') {
+      return true;
+    }
+    if (urlObject.protocol === 'http:') {
+      return urlObject.hostname === 'localhost' ||
+        urlObject.hostname === '127.0.0.1' ||
+        urlObject.hostname === '[::1]';
+    }
+    return false;
   }
 }

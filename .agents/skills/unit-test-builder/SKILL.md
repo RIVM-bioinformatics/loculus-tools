@@ -1,17 +1,16 @@
 ---
 name: unit-test-builder
-description: Generate or update focused, hermetic tests for Rust engine crates and frontend packages. Use when adding coverage, fixing test failures, or validating behavior and boundary cases across the monorepo.
+description: Generate or update focused, hermetic unit tests for Rust engine crates. Use for Rust behavior, boundaries, and regressions; use create-frontend-unit-test for TypeScript frontend tests.
 ---
 
-# Unit Test Builder
+# Rust Unit Test Builder
 
-Create fast, deterministic tests for `loculus-tools` packages. Read `AGENTS.md` and the target package's code and manifests before editing.
+Create fast, deterministic tests for Rust crates in `loculus-tools`. Read
+`.agents/AGENTS.md` and the target crate's source and `Cargo.toml` before
+editing. For TypeScript/React frontend tests, use
+`.agents/skills/create-frontend-unit-test/SKILL.md`.
 
-## Layer-Specific Procedures
-
-Because `loculus-tools` is a monorepo with heterogeneous packages, first identify the target package and layer:
-
-### 1. Rust Engine Crate (`packages/apps/**/engine`)
+## Rust Engine Crate (`packages/apps/**/engine`)
 
 Engine crates are native Rust crates with `Cargo.toml`.
 
@@ -34,26 +33,6 @@ Engine crates are native Rust crates with `Cargo.toml`.
    cargo test <test_name_or_module>
    ```
 4. **Hermeticity**: Keep engine tests pure and native; do not rely on DOM, network, or filesystem paths outside `tmp_dir` if needed.
-
-### 2. Frontend Packages (`packages/apps/**/frontend`, `packages/apps/**/frontend-demo`, `packages/common/frontend`)
-
-Frontend packages are React/Vite applications managed by pnpm.
-
-1. **Manifest Inspection**: Always check `package.json` in the target package to see whether `test` or a test runner (e.g. Vitest, Jest) is configured. If no test runner is configured yet, do not assume `pnpm test` will succeed.
-2. **Test Scope**:
-   - Focus tests on pure domain logic: stores (Zustand), services, utilities (FASTA parsing, metadata parsing, color palettes, export formatters), and worker RPC serialization.
-   - Mock browser-only globals (Canvas, Web Workers, fetch) where needed.
-3. **Execution**:
-   - When a test runner is configured in `package.json`:
-     ```bash
-     pnpm --filter <package-name> test -- <test-file>
-     ```
-   - When no automated unit test runner is configured, execute static validation instead:
-     ```bash
-     pnpm --filter <package-name> validate
-     # or separately:
-     pnpm --filter <package-name> check-types
-     ```
 
 ## General Workflow
 

@@ -2,6 +2,6 @@
   "packages/common/frontend": "0.14.0",
   "packages/apps/sequence-editor/engine": "0.7.0",
   "packages/apps/phylogeny-viewer/frontend": "1.12.0",
-  "packages/apps/propagator/frontend": "0.2.0",
+  "packages/apps/propagator/frontend": "0.2.1",
   "packages/apps/sequence-editor/frontend": "1.12.0"
 }

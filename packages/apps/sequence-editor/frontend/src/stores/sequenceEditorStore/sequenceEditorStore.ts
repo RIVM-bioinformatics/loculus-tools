@@ -148,11 +148,7 @@ export const sequenceEditorStore = createStore<SequenceEditorStore>()(
         setLatestMessage: (message: null | string) => set({ latestMessage: message }),
         setNucleotidePalette: (palette: NucleotidePalette) => set({ nucleotidePalette: palette }),
         setReadingMode: (readingMode: READING_MODE) => {
-          const { setIsDiffHighlightingEnabled } = get();
           set({ readingMode });
-          if (readingMode !== READING_MODE.NUCLEOTIDE && readingMode !== READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS) {
-            setIsDiffHighlightingEnabled(false);
-          }
         },
         setSearchQuery: (query: string) => {
           const { setSearchResult, setSearchResultHighlightedIndex: setSearchResultsHighlightedIndex } = get();

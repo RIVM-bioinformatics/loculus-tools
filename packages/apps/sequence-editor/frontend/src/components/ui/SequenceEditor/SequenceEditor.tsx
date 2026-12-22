@@ -212,6 +212,23 @@ export const SequenceEditor = () => {
     return null;
   };
 
+  const onBeforeReadingModeChange = useCallback((nextReadingMode: READING_MODE) => {
+    const readingMode = sequenceEditorStore.getState().readingMode;
+    const selection = selectionSubject.data;
+    if (!SequenceEditorUtil.shouldClearSelectionOnReadingModeChange({
+      nextReadingMode,
+      readingMode,
+      selection,
+    })) {
+      return;
+    }
+
+    selectionSubject.next(null);
+    selectionAnchorRef.current = null;
+    initialSelectionRef.current = null;
+    selectionDragRef.current = null;
+  }, [selectionSubject]);
+
   useEffect(() => {
     const removers = [
       metaSubject.subscribe(data => {
@@ -1357,7 +1374,7 @@ export const SequenceEditor = () => {
           position: 'relative',
         }}
       >
-        <SequenceActionsBar />
+        <SequenceActionsBar onBeforeReadingModeChange={onBeforeReadingModeChange} />
         <SequenceEditorSearchBar />
       </Box>
       <Box

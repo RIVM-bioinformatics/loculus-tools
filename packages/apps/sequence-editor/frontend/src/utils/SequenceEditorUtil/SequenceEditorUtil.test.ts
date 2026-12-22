@@ -13,12 +13,16 @@ import {
   EDITOR_DIRECTION,
   EDITOR_PATH_PROPERTIES_TYPE,
   MATRIX_TYPE,
+  READING_MODE,
 } from '../../models/editor.models';
 import type {
   EditorSelection,
   EngineMeta,
 } from '../../models/editor.models';
-import { NucleotideSymbol } from '../../models/palette.models';
+import {
+  AminoAcidSymbol,
+  NucleotideSymbol,
+} from '../../models/palette.models';
 import {
   ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE,
   ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
@@ -94,6 +98,65 @@ describe('SequenceEditorUtil.getDiffHighlightingResult', () => {
       isReferenceRow: false,
       referenceCharacter: undefined,
     })).toBeNull();
+  });
+});
+
+describe('SequenceEditorUtil.shouldClearSelectionOnReadingModeChange', () => {
+  it.each([
+    {
+      expected: true,
+      label: 'cell',
+      nextReadingMode: READING_MODE.AMINO_ACIDS,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: { cells: { endCol: 2, endRow: 1, startCol: 1, startRow: 0 } },
+    },
+    {
+      expected: true,
+      label: 'column',
+      nextReadingMode: READING_MODE.AMINO_ACIDS,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: { cols: [1, 2] },
+    },
+    {
+      expected: false,
+      label: 'row',
+      nextReadingMode: READING_MODE.AMINO_ACIDS,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: { rows: [1, 2] },
+    },
+    {
+      expected: false,
+      label: 'empty column',
+      nextReadingMode: READING_MODE.AMINO_ACIDS,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: { cols: [] },
+    },
+    {
+      expected: false,
+      label: 'cell with no mode change',
+      nextReadingMode: READING_MODE.NUCLEOTIDE,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: { cells: { endCol: 2, endRow: 1, startCol: 1, startRow: 0 } },
+    },
+    {
+      expected: false,
+      label: 'no selection',
+      nextReadingMode: READING_MODE.AMINO_ACIDS,
+      readingMode: READING_MODE.NUCLEOTIDE,
+      selection: null,
+    },
+  ] satisfies Array<{
+    expected: boolean;
+    label: string;
+    nextReadingMode: READING_MODE;
+    readingMode: READING_MODE;
+    selection: EditorSelection | null;
+  }>)('returns $expected for a $label selection', ({ expected, nextReadingMode, readingMode, selection }) => {
+    expect(SequenceEditorUtil.shouldClearSelectionOnReadingModeChange({
+      nextReadingMode,
+      readingMode,
+      selection,
+    })).toBe(expected);
   });
 });
 
@@ -313,6 +376,119 @@ describe('SequenceEditorUtil.drawCanvas cell text', () => {
     });
 
     expect(textFonts).toEqual(['12px monospace', '12px monospace']);
+  });
+
+  it('highlights equal amino acids across all three underlying cells', () => {
+    class MockPath2D {
+      public closePath = vi.fn();
+      public rect = vi.fn();
+    }
+
+    vi.stubGlobal('Path2D', MockPath2D);
+    let fillStyle = '';
+    const cellBackgrounds: Array<{ color: string; x: number }> = [];
+    const cellLabels: Array<{ label: string; x: number }> = [];
+    const context = {
+      arc: vi.fn(),
+      beginPath: vi.fn(),
+      clearRect: vi.fn(),
+      clip: vi.fn(),
+      fill: vi.fn(),
+      fillRect: vi.fn((x: number, y: number) => {
+        if (y === 48 && x >= 304 && x < 412) {
+          cellBackgrounds.push({ color: fillStyle, x });
+        }
+      }),
+      get fillStyle() {
+        return fillStyle;
+      },
+      set fillStyle(value: string) {
+        fillStyle = value;
+      },
+      fillText: vi.fn((label: string, x: number, y: number) => {
+        if (y === 59 && x >= 313 && x < 412) {
+          cellLabels.push({ label, x });
+        }
+      }),
+      lineTo: vi.fn(),
+      measureText: vi.fn(() => ({ width: 0 })),
+      moveTo: vi.fn(),
+      rect: vi.fn(),
+      restore: vi.fn(),
+      save: vi.fn(),
+      setTransform: vi.fn(),
+      stroke: vi.fn(),
+      translate: vi.fn(),
+    };
+    const canvasElement = {
+      getContext: () => context,
+      height: 100,
+      width: 500,
+    } as unknown as HTMLCanvasElement;
+    const aminoAcidCodonOverlay = Uint8Array.from('MMMKKKMMMPPP', (character) => character.charCodeAt(0));
+    const referenceResult = {
+      aminoAcidCodonOverlay,
+      bytes: Uint8Array.from('ATGAAA', (character) => character.charCodeAt(0)),
+      cols: 6,
+      rows: 1,
+      startCol: 0,
+      startRow: 0,
+    };
+
+    SequenceEditorUtil.drawCanvas({
+      aminoAcidPalette: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE,
+      canvasElement,
+      devicePixelRatio: 1,
+      diffHighlightingReferenceRow: 0,
+      diffHighlightingReferenceRowResult: referenceResult,
+      geometry: DEFAULT_GRID_GEOMETRY,
+      isDiffHighlightingEnabled: true,
+      meta: {
+        alignmentWidth: 6,
+        redoDepth: 0,
+        revision: 0,
+        sequenceCount: 2,
+        undoDepth: 0,
+      },
+      nucleotidePalette: ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
+      readingFrame: 1,
+      readingMode: READING_MODE.AMINO_ACIDS,
+      rowNames: ['reference', 'sequence'],
+      rowNamesStartRow: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      searchResult: null,
+      searchResultHighlightedIndex: null,
+      selection: null,
+      viewport: {
+        aminoAcidCodonOverlay,
+        bytes: Uint8Array.from('ATGAAAATGCCC', (character) => character.charCodeAt(0)),
+        cols: 6,
+        rows: 2,
+        startCol: 0,
+        startRow: 0,
+      },
+      viewportHeight: 100,
+      viewportWidth: 500,
+    });
+
+    expect(cellBackgrounds).toEqual([
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 304 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 322 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 340 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 358 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 376 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 394 },
+    ]);
+    expect(cellLabels).toEqual([
+      { label: '', x: 313 },
+      { label: '•', x: 331 },
+      { label: '', x: 349 },
+      { label: '', x: 367 },
+      { label: 'P', x: 385 },
+      { label: '', x: 403 },
+    ]);
+    expect(cellLabels.filter(({ label }) => label === '•')).toHaveLength(1);
   });
 });
 

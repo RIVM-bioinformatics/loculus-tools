@@ -752,7 +752,6 @@ export class SequenceEditorUtil {
     return null;
   }
 
-
   public static getMutateArguments(selection: EditorSelection | null, metaData: EngineMeta, offset: number = 0): { columns: number[]; rows: number[] } | undefined {
     const cells = selection?.cells;
     if (cells) {
@@ -782,6 +781,7 @@ export class SequenceEditorUtil {
 
     return undefined;
   }
+
 
   /**
    * Performs a hit-test against the tree assembly's path maps to find the
@@ -1253,6 +1253,19 @@ export class SequenceEditorUtil {
     });
   }
 
+  public static shouldClearSelectionOnReadingModeChange({
+    nextReadingMode,
+    readingMode,
+    selection,
+  }: {
+    nextReadingMode: READING_MODE;
+    readingMode: READING_MODE;
+    selection: EditorSelection | null;
+  }): boolean {
+    return readingMode !== nextReadingMode
+      && (selection?.cells !== undefined || Boolean(selection?.cols?.length));
+  }
+
   /**
   * Helper that wraps a canvas drawing callback with a DPR-aware transform, then
   * restores the context to its pre-call state.
@@ -1563,6 +1576,7 @@ export class SequenceEditorUtil {
         labelByte = undefined;
       }
     }
+    const diffCellByte = readingMode === READING_MODE.AMINO_ACIDS ? overlayByte : labelByte;
     let label = labelByte === undefined ? '' : String.fromCharCode(labelByte);
     let backgroundLabel = backgroundByte === undefined ? '' : String.fromCharCode(backgroundByte);
     let foregroundLabel = label;
@@ -1597,20 +1611,23 @@ export class SequenceEditorUtil {
         referenceCharacter = String.fromCharCode(referenceByte);
       }
       const diffHighlightingResult = SequenceEditorUtil.getDiffHighlightingResult({
-        cellCharacter: labelByte === undefined ? undefined : String.fromCharCode(labelByte),
+        cellCharacter: diffCellByte === undefined ? undefined : String.fromCharCode(diffCellByte),
         isEnabled: isDiffHighlightingEnabled,
         isReferenceRow: cellRow === diffHighlightingReferenceRow,
         referenceCharacter,
       });
 
       if (diffHighlightingResult) {
-        label = diffHighlightingResult.label;
         if (diffHighlightingResult.kind === 'missing') {
+          label = diffHighlightingResult.label;
           backgroundByte = NucleotideSymbol.GAP.charCodeAt(0);
           backgroundLabel = NucleotideSymbol.GAP;
           foregroundLabel = NucleotideSymbol.GAP;
           colorByte = backgroundByte;
         } else {
+          if (readingMode !== READING_MODE.AMINO_ACIDS || labelByte !== undefined) {
+            label = diffHighlightingResult.label;
+          }
           backgroundByte = NucleotideSymbol.NO_DIFF.charCodeAt(0);
           backgroundLabel = NucleotideSymbol.NO_DIFF;
           foregroundLabel = NucleotideSymbol.NO_DIFF;

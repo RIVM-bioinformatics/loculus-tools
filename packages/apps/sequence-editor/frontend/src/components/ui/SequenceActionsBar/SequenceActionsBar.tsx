@@ -15,8 +15,11 @@ import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
 
 const readingFrames = [1, 2, 3] as const;
 
+type SequenceActionsBarProps = {
+  onBeforeReadingModeChange?: (readingMode: READING_MODE) => void;
+};
 
-export const SequenceActionsBar = () => {
+export const SequenceActionsBar = ({ onBeforeReadingModeChange }: SequenceActionsBarProps) => {
   const isDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.isDiffHighlightingEnabled);
   const setIsDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.setIsDiffHighlightingEnabled);
   const setReadingMode = useStore(sequenceEditorStore, (state) => state.setReadingMode);
@@ -31,8 +34,9 @@ export const SequenceActionsBar = () => {
   const onReadingFrameThreeClick = useCallback(() => onReadingFrameChange(3), [onReadingFrameChange]);
 
   const onReadingModeChange = useCallback((newReadingMode: READING_MODE) => {
+    onBeforeReadingModeChange?.(newReadingMode);
     setReadingMode(newReadingMode);
-  }, [setReadingMode]);
+  }, [onBeforeReadingModeChange, setReadingMode]);
 
   const onDiffHighlightingButtonClick = useCallback(() => {
     setIsDiffHighlightingEnabled(!isDiffHighlightingEnabled);
@@ -102,24 +106,20 @@ export const SequenceActionsBar = () => {
           </Button>
         </ButtonGroup>
       </FormControl>
-      {(readingMode === READING_MODE.NUCLEOTIDE || readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) && (
-        <>
-          <Divider
-            flexItem
-            orientation={'vertical'}
-            variant={'middle'}
-          />
-          <Button
-            aria-pressed={isDiffHighlightingEnabled}
-            onClick={onDiffHighlightingButtonClick}
-            size={'small'}
-            startIcon={<DifferenceIcon fontSize={'small'} />}
-            variant={isDiffHighlightingEnabled ? 'contained' : 'outlined'}
-          >
-            {'Show differences'}
-          </Button>
-        </>
-      )}
+      <Divider
+        flexItem
+        orientation={'vertical'}
+        variant={'middle'}
+      />
+      <Button
+        aria-pressed={isDiffHighlightingEnabled}
+        onClick={onDiffHighlightingButtonClick}
+        size={'small'}
+        startIcon={<DifferenceIcon fontSize={'small'} />}
+        variant={isDiffHighlightingEnabled ? 'contained' : 'outlined'}
+      >
+        {'Show differences'}
+      </Button>
       {readingMode !== READING_MODE.NUCLEOTIDE && (
         <>
           <Divider

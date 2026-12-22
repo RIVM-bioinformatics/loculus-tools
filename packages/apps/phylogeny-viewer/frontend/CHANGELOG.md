@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.12.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/phylogeny-viewer-frontend-v1.11.0...phylogeny-viewer-frontend-v1.12.0) (2026-12-22)
+
+
+### Features
+
+* **frontend:** propagater ([#104](https://github.com/RIVM-bioinformatics/loculus-tools/issues/104)) ([b02dae4](https://github.com/RIVM-bioinformatics/loculus-tools/commit/b02dae4b40db60abcb4b8534f3bcd646a6bfe00e))
+* **frontend:** update dependencies to latest ([b70a863](https://github.com/RIVM-bioinformatics/loculus-tools/commit/b70a86326d9f3ab803d4189b4fb96461f640a18a))
+* **phylo:** add collapse tree functionality ([050435e](https://github.com/RIVM-bioinformatics/loculus-tools/commit/050435e61c030e5948a68b5b60ec1f4f778dad88))
+* **phylo:** add collapse tree functionality ([1f24c7d](https://github.com/RIVM-bioinformatics/loculus-tools/commit/1f24c7d4b787088f057641e813fe638676443e91))
+* **seqeditor:** implement difference viewer ([53a285b](https://github.com/RIVM-bioinformatics/loculus-tools/commit/53a285b60432306c45c6deda49a52c9404abf23f))
+
 ## [1.11.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/phylogeny-viewer-frontend-v1.10.0...phylogeny-viewer-frontend-v1.11.0) (2026-12-01)
 
 

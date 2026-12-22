@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/sequence-editor-wasm-v0.6.0...sequence-editor-wasm-v0.7.0) (2026-12-22)
+
+
+### Features
+
+* condensed amino acids view ([#103](https://github.com/RIVM-bioinformatics/loculus-tools/issues/103)) ([cfc4d82](https://github.com/RIVM-bioinformatics/loculus-tools/commit/cfc4d8213502660dcb58bb09494a3aa4bd6414ce))
+* **frontend:** propagater ([#104](https://github.com/RIVM-bioinformatics/loculus-tools/issues/104)) ([b02dae4](https://github.com/RIVM-bioinformatics/loculus-tools/commit/b02dae4b40db60abcb4b8534f3bcd646a6bfe00e))
+
 ## [0.6.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/sequence-editor-wasm-v0.5.0...sequence-editor-wasm-v0.6.0) (2026-12-01)
 
 

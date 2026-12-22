@@ -118,14 +118,6 @@ fn inclusive_range_len(start: usize, end: usize) -> Option<usize> {
     end.checked_sub(start)?.checked_add(1)
 }
 
-/// Direction for horizontal character movement.
-#[wasm_bindgen]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MoveDirection {
-    Left,
-    Right,
-}
-
 fn parse_fasta_records(
     fasta_content: &str,
 ) -> Result<(Vec<String>, Vec<Vec<u8>>), StructuredEngineError> {
@@ -854,12 +846,6 @@ impl MsaEngine {
         Ok(js_sys::Uint8Array::from(&bytes[..]))
     }
 
-    // mutation methods.
-    // All mutation methods run synchronously on the worker thread. Each one
-    // records an `UndoCommand` onto `undo_stack` *before* mutating, and clears
-    // the `redo_stack` (a new edit invalidates the redo branch). The main
-    // thread only sends a command and awaits an acknowledgment.
-
     /// Simultaneous block character change (substitution) on a subset of rows
     /// and columns. Rows and columns outside `row_indices` and `col_indices`
     /// are untouched. Out-of-range rows or columns are silently skipped.
@@ -873,83 +859,10 @@ impl MsaEngine {
         row_indices: &[usize],
         col_indices: &[usize],
         new_base: u8,
-    ) -> Result<(), StructuredEngineError> {
-        // Validate the destination base: it must be an IUPAC nucleotide or '-' (Rule 3).
-        if !is_iupac(new_base) && !is_gap(new_base) {
-            return Err(MutateError::NewBaseNotIupac { base: new_base }.into());
-        }
-
-        if row_indices.is_empty() || col_indices.is_empty() {
-            return Ok(());
-        }
-
-        // Deduplicate row and column indices while preserving order.
-        let mut seen_rows = std::collections::HashSet::new();
-        let mut unique_rows = Vec::new();
-        for &r in row_indices {
-            if seen_rows.insert(r) {
-                unique_rows.push(r);
-            }
-        }
-
-        let mut seen_cols = std::collections::HashSet::new();
-        let mut unique_cols = Vec::new();
-        for &c in col_indices {
-            if seen_cols.insert(c) {
-                unique_cols.push(c);
-            }
-        }
-
-        // Validate: all existing characters at target positions must be IUPAC or '-'.
-        // All-or-nothing: if any in-bounds target character is invalid, fail without mutating.
-        for &r in &unique_rows {
-            if let Some(seq) = self.nucleotide_sequences.get(r) {
-                for &c in &unique_cols {
-                    if c < seq.len() {
-                        let existing = seq[c];
-                        if !is_iupac(existing) && !is_gap(existing) {
-                            return Err(MutateError::TargetNotIupac {
-                                row: r,
-                                col: c,
-                                base: existing,
-                            }
-                            .into());
-                        }
-                    }
-                }
-            }
-        }
-
-        // Capture old bases only for positions whose value actually changes.
-        let mut positions: Vec<(usize, usize, u8)> = Vec::new();
-        for &r in &unique_rows {
-            if let Some(seq) = self.nucleotide_sequences.get(r) {
-                for &c in &unique_cols {
-                    if c < seq.len() && seq[c] != new_base {
-                        positions.push((r, c, seq[c]));
-                    }
-                }
-            }
-        }
-
-        if positions.is_empty() {
-            return Ok(());
-        }
-
-        for &(r, c, _) in &positions {
-            if let Some(seq) = self.nucleotide_sequences.get_mut(r)
-                && c < seq.len()
-            {
-                seq[c] = new_base;
-            }
-        }
-
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::Substitutions(SubstitutionRecord { positions }),
-        );
-
-        Ok(())
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            mutations::mutate_base(engine, row_indices, col_indices, new_base)
+        })
     }
 
     /// Simultaneous gap insertion at a single column index on a subset of
@@ -963,54 +876,8 @@ impl MsaEngine {
         &mut self,
         row_indices: &[usize],
         col_idx: usize,
-    ) -> Result<(), StructuredEngineError> {
-        if self.nucleotide_sequences.is_empty() || row_indices.is_empty() {
-            return Ok(());
-        }
-
-        let n = self.nucleotide_sequences.len();
-        let mut target_rows: Vec<usize> = row_indices.iter().copied().filter(|&r| r < n).collect();
-        target_rows.sort_unstable();
-        target_rows.dedup();
-        if target_rows.is_empty() {
-            return Ok(());
-        }
-
-        let previous_alignment_width = self.alignment_width;
-        // Clamp the insertion column to the current alignment width. If `col_idx` is greater than the current width, the gap will be appended to all rows.
-        let insertion_col = col_idx.min(previous_alignment_width);
-        let mut padded_short_rows = Vec::new();
-        let mut target_cursor = 0;
-
-        for (r, seq) in self.nucleotide_sequences.iter_mut().enumerate() {
-            // Pad rows that are shorter than the insertion column before inserting.
-            if seq.len() < insertion_col {
-                padded_short_rows.push((r, seq.len()));
-                seq.resize(insertion_col, b'-');
-            }
-            if target_rows.get(target_cursor) == Some(&r) {
-                seq.insert(insertion_col, b'-');
-                target_cursor += 1;
-            } else {
-                seq.push(b'-'); // Balance unselected rows by appending gap at end
-            }
-        }
-        self.alignment_width = self
-            .nucleotide_sequences
-            .iter()
-            .map(Vec::len)
-            .max()
-            .unwrap_or(0);
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::InsertAtSubset(InsertAtSubsetRecord {
-                target_rows,
-                insertion_col,
-                padded_short_rows,
-                previous_alignment_width,
-            }),
-        );
-        Ok(())
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::insert_at_subset(engine, row_indices, col_idx))
     }
 
     /// Simultaneous deletion at a single column index on a subset of rows.
@@ -1025,93 +892,19 @@ impl MsaEngine {
         &mut self,
         row_indices: &[usize],
         col_idx: usize,
-    ) -> Result<(), StructuredEngineError> {
-        if row_indices.is_empty() || self.nucleotide_sequences.is_empty() {
-            return Ok(());
-        }
-
-        let n = self.nucleotide_sequences.len();
-        let mut seen = vec![false; n];
-        let mut target_rows = Vec::new();
-
-        // Validate and collect unique in-bounds rows where `col_idx < seq.len()`.
-        for &r in row_indices {
-            if r >= n || seen[r] {
-                continue;
-            }
-            seen[r] = true;
-            let seq = &self.nucleotide_sequences[r];
-            if col_idx >= seq.len() {
-                continue;
-            }
-            if !is_gap(seq[col_idx]) {
-                return Err(DeleteError::TargetNotGap {
-                    row: r,
-                    col: col_idx,
-                    base: seq[col_idx],
-                }
-                .into());
-            }
-            target_rows.push(r);
-        }
-
-        if target_rows.is_empty() {
-            return Ok(());
-        }
-
-        for &r in &target_rows {
-            let seq = &mut self.nucleotide_sequences[r];
-            seq.remove(col_idx);
-            seq.push(b'-'); // Pad at end to keep width unchanged
-        }
-
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::DeleteAtSubset(DeleteAtSubsetRecord {
-                target_rows,
-                column_index: col_idx,
-            }),
-        );
-        // Width unchanged
-        Ok(())
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::delete_at_subset(engine, row_indices, col_idx))
     }
 
     /// Delete a column from every row, shrinking `alignment_width` by 1.
     /// This is the width-preserving inverse of a full-column insert.
-    /// Returns success.
-    pub fn delete_column(&mut self, col_idx: usize) -> Result<(), StructuredEngineError> {
-        // If the matrix is empty or the column is out of range for every row,
-        // nothing is removed and the width must not change.
-        if self.nucleotide_sequences.is_empty() || col_idx >= self.alignment_width {
-            return Ok(());
-        }
-        let prev_alignment_width = self.alignment_width;
-        let mut removed_bases = Vec::with_capacity(self.nucleotide_sequences.len());
-        for seq in self.nucleotide_sequences.iter_mut() {
-            if col_idx < seq.len() {
-                removed_bases.push(Some(seq.remove(col_idx)));
-            } else {
-                removed_bases.push(None);
-            }
-        }
-        self.alignment_width = self
-            .nucleotide_sequences
-            .iter()
-            .map(Vec::len)
-            .max()
-            .unwrap_or(0);
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::DeleteColumn(DeleteColumnRecord {
-                column_index: col_idx,
-                removed_bases,
-                previous_alignment_width: prev_alignment_width,
-            }),
-        );
-        Ok(())
+    /// Returns `changed: false` when the matrix is empty or `col_idx` is out of range.
+    pub fn delete_column(
+        &mut self,
+        col_idx: usize,
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::delete_column(engine, col_idx))
     }
-
-    // Horizontal moves of character blocks
 
     /// Move a contiguous block of IUPAC characters horizontally by 1 position
     /// across one or more rows. Each call moves exactly 1 position; callers must
@@ -1133,169 +926,10 @@ impl MsaEngine {
         row_indices: &[usize],
         col_indices: &[usize],
         direction: MoveDirection,
-    ) -> Result<(), StructuredEngineError> {
-        if row_indices.is_empty() || col_indices.is_empty() {
-            return Ok(());
-        }
-
-        let start = *col_indices.iter().min().unwrap();
-        let end = *col_indices.iter().max().unwrap();
-
-        // Deduplicate row indices while preserving order.
-        let mut seen_rows = std::collections::HashSet::new();
-        let mut unique_rows = Vec::new();
-        for &r in row_indices {
-            if seen_rows.insert(r) {
-                unique_rows.push(r);
-            }
-        }
-
-        // Filter rows that are in-bounds and long enough to contain the block.
-        // Out-of-range rows or shorter rows are safely skipped.
-        let target_rows: Vec<usize> = unique_rows
-            .into_iter()
-            .filter(|&r| {
-                if let Some(seq) = self.nucleotide_sequences.get(r) {
-                    end < seq.len()
-                } else {
-                    false
-                }
-            })
-            .collect();
-
-        if target_rows.is_empty() {
-            return Ok(());
-        }
-
-        // Validate all target rows first: all-or-nothing.
-        // Pass 1: all selected characters must be IUPAC (not '-').
-        for &r in &target_rows {
-            let seq = &self.nucleotide_sequences[r];
-            for (offset, &base) in seq[start..=end].iter().enumerate() {
-                if !is_iupac(base) {
-                    return Err(MoveError::BlockNotIupac {
-                        row: r,
-                        col: start + offset,
-                        base,
-                    }
-                    .into());
-                }
-            }
-        }
-
-        // Pass 2: destination position in move direction must be a gap.
-        for &r in &target_rows {
-            let seq = &self.nucleotide_sequences[r];
-            match direction {
-                MoveDirection::Left => {
-                    if start == 0 {
-                        return Err(MoveError::BoundaryReached {
-                            row: r,
-                            col: 0,
-                            direction: MoveDirection::Left,
-                        }
-                        .into());
-                    }
-                    if !is_gap(seq[start - 1]) {
-                        return Err(MoveError::TargetNotGap {
-                            row: r,
-                            col: start - 1,
-                            base: seq[start - 1],
-                            direction: MoveDirection::Left,
-                        }
-                        .into());
-                    }
-                }
-                MoveDirection::Right => {
-                    if end + 1 >= seq.len() {
-                        return Err(MoveError::BoundaryReached {
-                            row: r,
-                            col: seq.len(),
-                            direction: MoveDirection::Right,
-                        }
-                        .into());
-                    }
-                    if !is_gap(seq[end + 1]) {
-                        return Err(MoveError::TargetNotGap {
-                            row: r,
-                            col: end + 1,
-                            base: seq[end + 1],
-                            direction: MoveDirection::Right,
-                        }
-                        .into());
-                    }
-                }
-            }
-        }
-
-        for &r in &target_rows {
-            let seq = &mut self.nucleotide_sequences[r];
-            match direction {
-                MoveDirection::Left => {
-                    // Rotate [start-1, end] left by 1: the '-' at start-1 moves to end.
-                    let gap = seq[start - 1];
-                    seq.copy_within(start..=end, start - 1);
-                    seq[end] = gap;
-                }
-                MoveDirection::Right => {
-                    // Rotate [start, end+1] right by 1: the '-' at end+1 moves to start.
-                    let gap = seq[end + 1];
-                    seq.copy_within(start..=end, start + 1);
-                    seq[start] = gap;
-                }
-            }
-        }
-
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::HorizontalMove(HorizontalMoveRecord {
-                rows: target_rows,
-                start_col: start,
-                end_col: end,
-                direction,
-            }),
-        );
-
-        Ok(())
-    }
-
-    // vertical moves and reordering of rows
-
-    fn permute_rows_in_place(&mut self, order: &[usize]) {
-        let n = order.len();
-        if n != self.nucleotide_sequences.len() || n != self.names.len() {
-            return;
-        }
-        let mut visited = vec![false; n];
-        for start in 0..n {
-            if visited[start] || order[start] == start {
-                visited[start] = true;
-                continue;
-            }
-            let mut curr = start;
-            loop {
-                visited[curr] = true;
-                let next = order[curr];
-                if visited[next] {
-                    break;
-                }
-                self.nucleotide_sequences.swap(curr, next);
-                self.names.swap(curr, next);
-                curr = next;
-            }
-        }
-    }
-
-    fn apply_row_reorder(&mut self, order: &[usize]) {
-        let mut inverse_order = vec![0usize; order.len()];
-        for (i, &src) in order.iter().enumerate() {
-            inverse_order[src] = i;
-        }
-        self.permute_rows_in_place(order);
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::RowReorder(RowReorderRecord { inverse_order }),
-        );
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            mutations::move_horizontal(engine, row_indices, col_indices, direction)
+        })
     }
 
     /// Move the specified rows relative to their current positions by `delta`
@@ -1309,67 +943,10 @@ impl MsaEngine {
         &mut self,
         row_indices: &[usize],
         delta: isize,
-    ) -> Result<(), StructuredEngineError> {
-        if row_indices.is_empty() || delta == 0 || self.nucleotide_sequences.len() < 2 {
-            return Ok(());
-        }
-
-        let n = self.nucleotide_sequences.len();
-        let mut indices: Vec<usize> = row_indices.iter().copied().filter(|&r| r < n).collect();
-        indices.sort_unstable();
-        indices.dedup();
-
-        let k = indices.len();
-        if k == 0 || k == n {
-            return Ok(());
-        }
-
-        let steps = delta.unsigned_abs();
-        let new_positions: Vec<usize> = if delta > 0 {
-            let max_base = n - k;
-            indices
-                .iter()
-                .enumerate()
-                .map(|(i, &r)| (r.saturating_add(steps)).min(max_base + i))
-                .collect()
-        } else {
-            indices
-                .iter()
-                .enumerate()
-                .map(|(i, &r)| (r.saturating_sub(steps)).max(i))
-                .collect()
-        };
-
-        if new_positions == indices {
-            return Ok(());
-        }
-
-        let mut is_selected_dest = vec![false; n];
-        for &p in &new_positions {
-            is_selected_dest[p] = true;
-        }
-
-        let mut is_selected_orig = vec![false; n];
-        for &r in &indices {
-            is_selected_orig[r] = true;
-        }
-
-        let mut selected_iter = indices.iter().copied();
-        let mut unselected_iter = (0..n).filter(|&r| !is_selected_orig[r]);
-
-        let mut order = Vec::with_capacity(n);
-        for &selected in &is_selected_dest {
-            if selected {
-                order.push(selected_iter.next().unwrap());
-            } else {
-                order.push(unselected_iter.next().unwrap());
-            }
-        }
-
-        self.apply_row_reorder(&order);
-
-        Ok(())
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::move_rows_relative(engine, row_indices, delta))
     }
+
 
     /// Move the specified rows and simultaneously group them into a contiguous
     /// block placed starting at `target_row`. Selected rows preserve their
@@ -1383,51 +960,19 @@ impl MsaEngine {
         &mut self,
         row_indices: &[usize],
         target_row: usize,
-    ) -> Result<(), StructuredEngineError> {
-        if row_indices.is_empty() || self.nucleotide_sequences.len() < 2 {
-            return Ok(());
-        }
-
-        let n = self.nucleotide_sequences.len();
-        let mut selected: Vec<usize> = row_indices.iter().copied().filter(|&r| r < n).collect();
-        selected.sort_unstable();
-        selected.dedup();
-
-        let k = selected.len();
-        if k == 0 || k == n {
-            return Ok(());
-        }
-
-        let mut unselected = Vec::with_capacity(n - k);
-        let mut sel_iter = selected.iter().copied().peekable();
-        for r in 0..n {
-            if sel_iter.peek() == Some(&r) {
-                sel_iter.next();
-            } else {
-                unselected.push(r);
-            }
-        }
-
-        let start_pos = target_row.min(n - k);
-        let mut new_order = Vec::with_capacity(n);
-        new_order.extend_from_slice(&unselected[..start_pos]);
-        new_order.extend_from_slice(&selected);
-        new_order.extend_from_slice(&unselected[start_pos..]);
-
-        let has_changed = new_order.iter().enumerate().any(|(i, &orig)| i != orig);
-        if !has_changed {
-            return Ok(());
-        }
-
-        self.apply_row_reorder(&new_order);
-
-        Ok(())
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            mutations::move_rows_grouped(engine, row_indices, target_row)
+        })
     }
 
     /// Snap the specified rows to the top (index 0) as a grouped contiguous block,
     /// preserving their relative order.
-    pub fn move_rows_to_top(&mut self, row_indices: &[usize]) -> Result<(), StructuredEngineError> {
-        self.move_rows_grouped(row_indices, 0)
+    pub fn move_rows_to_top(
+        &mut self,
+        row_indices: &[usize],
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::move_rows_to_top(engine, row_indices))
     }
 
     /// Snap the specified rows to the bottom as a grouped contiguous block,
@@ -1435,23 +980,28 @@ impl MsaEngine {
     pub fn move_rows_to_bottom(
         &mut self,
         row_indices: &[usize],
-    ) -> Result<(), StructuredEngineError> {
-        let last_pos = self.nucleotide_sequences.len().saturating_sub(1);
-        self.move_rows_grouped(row_indices, last_pos)
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::move_rows_to_bottom(engine, row_indices))
     }
 
     /// Move the specified rows up by 1 position, preserving relative spacing.
     /// Rows already at the top (index 0) are skipped.
-    /// Returns success without creating an undo entry if no row moved.
-    pub fn move_rows_up(&mut self, row_indices: &[usize]) -> Result<(), StructuredEngineError> {
-        self.move_rows_relative(row_indices, -1)
+    /// Returns `changed: false` without creating an undo entry if no row moved.
+    pub fn move_rows_up(
+        &mut self,
+        row_indices: &[usize],
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::move_rows_up(engine, row_indices))
     }
 
     /// Move the specified rows down by 1 position, preserving relative spacing.
     /// Rows already at the bottom are skipped.
-    /// Returns success without creating an undo entry if no row moved.
-    pub fn move_rows_down(&mut self, row_indices: &[usize]) -> Result<(), StructuredEngineError> {
-        self.move_rows_relative(row_indices, 1)
+    /// Returns `changed: false` without creating an undo entry if no row moved.
+    pub fn move_rows_down(
+        &mut self,
+        row_indices: &[usize],
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::move_rows_down(engine, row_indices))
     }
 
     /// Delete one or more rows from the matrix by row index.
@@ -1464,68 +1014,11 @@ impl MsaEngine {
     /// removes them from `nucleotide_sequences` and `names`, recomputes
     /// `alignment_width` from the remaining sequences (or sets it to 0 if all
     /// rows were deleted).
-    pub fn delete_rows(&mut self, row_indices: &[usize]) -> Result<(), StructuredEngineError> {
-        if row_indices.is_empty() || self.nucleotide_sequences.is_empty() {
-            return Ok(());
-        }
-
-        let n = self.nucleotide_sequences.len();
-        let mut to_delete = vec![false; n];
-        let mut delete_count = 0;
-        for &r in row_indices {
-            if r < n && !to_delete[r] {
-                to_delete[r] = true;
-                delete_count += 1;
-            }
-        }
-
-        if delete_count == 0 {
-            return Ok(());
-        }
-
-        let prev_alignment_width = self.alignment_width;
-        let mut deleted_row_indices = Vec::with_capacity(delete_count);
-        let mut deleted_names = Vec::with_capacity(delete_count);
-        let mut deleted_sequences = Vec::with_capacity(delete_count);
-        let mut kept_sequences = Vec::with_capacity(n - delete_count);
-        let mut kept_names = Vec::with_capacity(n - delete_count);
-
-        for (row_index, (sequence, name)) in self
-            .nucleotide_sequences
-            .drain(..)
-            .zip(self.names.drain(..))
-            .enumerate()
-        {
-            if to_delete[row_index] {
-                deleted_row_indices.push(row_index);
-                deleted_names.push(name);
-                deleted_sequences.push(sequence);
-            } else {
-                kept_sequences.push(sequence);
-                kept_names.push(name);
-            }
-        }
-
-        self.nucleotide_sequences = kept_sequences;
-        self.names = kept_names;
-        self.alignment_width = self
-            .nucleotide_sequences
-            .iter()
-            .map(Vec::len)
-            .max()
-            .unwrap_or(0);
-
-        history::push_to_undo_stack(
-            self,
-            UndoCommand::DeletedRow(DeletedRowRecord {
-                row_indices: deleted_row_indices,
-                names: deleted_names,
-                sequences: deleted_sequences,
-                previous_alignment_width: prev_alignment_width,
-            }),
-        );
-
-        Ok(())
+    pub fn delete_rows(
+        &mut self,
+        row_indices: &[usize],
+    ) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| mutations::delete_rows(engine, row_indices))
     }
 
     /// Re-align all sequences in the matrix using MAFFT FFT-NS-1.

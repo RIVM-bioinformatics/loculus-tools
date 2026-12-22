@@ -13,16 +13,10 @@ const workerMocks = vi.hoisted(() => ({
   engine: {
     codon_overlay: vi.fn<(readingFrame: number) => Uint8Array>(),
     get_alignment_width: vi.fn<() => number>(),
-    get_include_codon_map: vi.fn<() => boolean>(),
-    get_include_translation_map: vi.fn<() => boolean>(),
+    get_aminoacid_sequences: vi.fn<(readingFrame: number) => Uint8Array>(),
     get_sequence_count: vi.fn<() => number>(),
-    set_include_codon_map: vi.fn<(include: boolean) => void>(),
-    set_include_translation_map: vi.fn<(include: boolean) => void>(),
-    translate: vi.fn<(readingFrame: number) => Uint8Array>(),
     update_viewport: vi.fn<(startRow: number, endRow: number, startCol: number, endCol: number) => Uint8Array>(),
   },
-  includeCodonMap: false,
-  includeTranslationMap: false,
 }));
 
 vi.mock('comlink', () => ({
@@ -43,24 +37,10 @@ vi.mock('@rivm-loculus-tools/sequence-editor-wasm', () => ({
 describe('EngineWorker viewport codon overlay', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    workerMocks.includeCodonMap = false;
-    workerMocks.includeTranslationMap = false;
     workerMocks.engine.codon_overlay.mockReturnValue(new Uint8Array([77, 77, 77, 67, 67, 67]));
     workerMocks.engine.get_alignment_width.mockReturnValue(3);
     workerMocks.engine.get_sequence_count.mockReturnValue(2);
-    workerMocks.engine.get_include_codon_map.mockImplementation(
-      () => workerMocks.includeCodonMap,
-    );
-    workerMocks.engine.get_include_translation_map.mockImplementation(
-      () => workerMocks.includeTranslationMap,
-    );
-    workerMocks.engine.set_include_codon_map.mockImplementation((include) => {
-      workerMocks.includeCodonMap = include;
-    });
-    workerMocks.engine.set_include_translation_map.mockImplementation((include) => {
-      workerMocks.includeTranslationMap = include;
-    });
-    workerMocks.engine.translate.mockReturnValue(new Uint8Array([77, 75, 77, 75]));
+    workerMocks.engine.get_aminoacid_sequences.mockReturnValue(new Uint8Array([77, 75, 77, 75]));
     workerMocks.engine.update_viewport.mockReturnValue(new Uint8Array([65, 84, 71, 65, 84, 71]));
   });
 
@@ -74,9 +54,7 @@ describe('EngineWorker viewport codon overlay', () => {
       startRow: 0,
     }, 1);
 
-    expect(workerMocks.engine.set_include_translation_map).toHaveBeenCalledWith(true);
-    expect(workerMocks.engine.get_include_translation_map()).toBe(true);
-    expect(workerMocks.engine.translate).toHaveBeenCalledWith(1);
+    expect(workerMocks.engine.get_aminoacid_sequences).toHaveBeenCalledWith(1);
     expect(translation).toEqual({
       bytes: new Uint8Array([77, 75, 77, 75]),
       cols: 2,
@@ -95,8 +73,6 @@ describe('EngineWorker viewport codon overlay', () => {
       startRow: 0,
     }, 2);
 
-    expect(workerMocks.engine.set_include_codon_map).toHaveBeenCalledWith(true);
-    expect(workerMocks.engine.set_include_translation_map).toHaveBeenCalledWith(false);
     expect(workerMocks.engine.codon_overlay).toHaveBeenCalledWith(2);
     expect(viewport.aminoAcidCodonOverlay).toEqual(new Uint8Array([77, 77, 77, 67, 67, 67]));
     expect(viewport.bytes).toEqual(new Uint8Array([65, 84, 71, 65, 84, 71]));
@@ -111,8 +87,6 @@ describe('EngineWorker viewport codon overlay', () => {
       startRow: 0,
     });
 
-    expect(workerMocks.engine.set_include_codon_map).toHaveBeenCalledWith(false);
-    expect(workerMocks.engine.set_include_translation_map).toHaveBeenCalledWith(false);
     expect(workerMocks.engine.codon_overlay).not.toHaveBeenCalled();
     expect(viewport.aminoAcidCodonOverlay).toBeUndefined();
   });

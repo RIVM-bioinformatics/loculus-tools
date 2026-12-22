@@ -233,9 +233,7 @@ export class EngineWorker implements EngineWorkerApi {
       throw new RangeError('Expected reading frame 1, 2, or 3');
     }
 
-    engine.set_include_codon_map(false);
-    engine.set_include_translation_map(true);
-    const translatedBytes = engine.translate(readingFrame);
+    const aminoAcidsBytes = engine.get_aminoacid_sequences(readingFrame);
     const sequenceCount = engine.get_sequence_count();
     const nucleotideAlignmentWidth = engine.get_alignment_width();
     const frameOffset = Math.min(readingFrame - 1, nucleotideAlignmentWidth);
@@ -258,16 +256,16 @@ export class EngineWorker implements EngineWorkerApi {
     const cols = endCol - bounds.startCol + 1;
     const rows = endRow - bounds.startRow + 1;
     const expectedByteLength = sequenceCount * translatedAlignmentWidth;
-    if (translatedBytes.byteLength !== expectedByteLength) {
+    if (aminoAcidsBytes.byteLength !== expectedByteLength) {
       throw new Error(
-        `Translation returned ${translatedBytes.byteLength} bytes; expected ${expectedByteLength}`,
+        `Translation returned ${aminoAcidsBytes.byteLength} bytes; expected ${expectedByteLength}`,
       );
     }
 
     const bytes = new Uint8Array(rows * cols);
     for (let row = 0; row < rows; row++) {
       const sourceStart = (bounds.startRow + row) * translatedAlignmentWidth + bounds.startCol;
-      bytes.set(translatedBytes.subarray(sourceStart, sourceStart + cols), row * cols);
+      bytes.set(aminoAcidsBytes.subarray(sourceStart, sourceStart + cols), row * cols);
     }
 
     return {
@@ -291,8 +289,6 @@ export class EngineWorker implements EngineWorkerApi {
       throw new RangeError('Expected overlay reading frame 1, 2, or 3');
     }
 
-    engine.set_include_translation_map(false);
-    engine.set_include_codon_map(overlayReadingFrame !== undefined);
     const bytes = engine.update_viewport(
       bounds.startRow,
       bounds.endRow,
@@ -309,7 +305,7 @@ export class EngineWorker implements EngineWorkerApi {
       engine.get_alignment_width(),
       engine.get_sequence_count(),
     );
-    if (engine.get_include_codon_map() && overlayReadingFrame !== undefined) {
+    if (overlayReadingFrame !== undefined) {
       viewport.aminoAcidCodonOverlay = getAminoAcidCodonOverlay(engine, overlayReadingFrame);
     }
     return viewport;

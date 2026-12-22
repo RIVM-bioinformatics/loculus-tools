@@ -48,18 +48,37 @@ describe('SequenceActionsBar', () => {
     expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS);
   });
 
-  it('calls the pre-change handler before updating the reading mode', () => {
-    const onBeforeReadingModeChange = vi.fn(() => {
+  it('calls the pre-change handler before changing the reading mode', () => {
+    const onBeforeReadingViewChange = vi.fn(() => {
       expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.NUCLEOTIDE);
     });
     render(
-      <SequenceActionsBar onBeforeReadingModeChange={onBeforeReadingModeChange} />,
+      <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />,
     );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Nucleotide' }));
+    expect(onBeforeReadingViewChange).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Amino acids' }));
 
-    expect(onBeforeReadingModeChange).toHaveBeenCalledWith(READING_MODE.AMINO_ACIDS);
+    expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
     expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.AMINO_ACIDS);
+  });
+
+  it('calls the pre-change handler before changing the reading frame', () => {
+    const onBeforeReadingViewChange = vi.fn(() => {
+      expect(sequenceEditorStore.getState().readingFrame).toBe(1);
+    });
+    render(
+      <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Amino acids' }));
+    onBeforeReadingViewChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '2' }));
+
+    expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
+    expect(sequenceEditorStore.getState().readingFrame).toBe(2);
   });
 
   it('toggles difference highlighting in every reading mode', () => {

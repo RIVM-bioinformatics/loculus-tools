@@ -37,6 +37,17 @@ describe('KEYBOARD_SHORTCUTS', () => {
     expect(emit).toHaveBeenCalledTimes(shortcuts.length);
   });
 
+  it('maps Escape to the Deselect event', () => {
+    const eventBus = container.resolve(SequenceEditorEventBusService);
+    const emit = vi.spyOn(eventBus, 'emit');
+    const event = createKeyboardEvent(document.createElement('div'));
+
+    KEYBOARD_SHORTCUTS.deselect.callback(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(emit).toHaveBeenCalledWith('onDeselect');
+  });
+
   it('preserves paste behavior in editable fields', () => {
     const eventBus = container.resolve(SequenceEditorEventBusService);
     const emit = vi.spyOn(eventBus, 'emit');

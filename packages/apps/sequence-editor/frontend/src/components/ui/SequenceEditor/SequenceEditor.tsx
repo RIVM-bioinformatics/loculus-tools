@@ -212,14 +212,8 @@ export const SequenceEditor = () => {
     return null;
   };
 
-  const onBeforeReadingModeChange = useCallback((nextReadingMode: READING_MODE) => {
-    const readingMode = sequenceEditorStore.getState().readingMode;
-    const selection = selectionSubject.data;
-    if (!SequenceEditorUtil.shouldClearSelectionOnReadingModeChange({
-      nextReadingMode,
-      readingMode,
-      selection,
-    })) {
+  const onBeforeReadingViewChange = useCallback(() => {
+    if (!SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selectionSubject.data)) {
       return;
     }
 
@@ -606,6 +600,7 @@ export const SequenceEditor = () => {
 
     const removers = [
       register(KEYBOARD_SHORTCUTS.copySelection),
+      register(KEYBOARD_SHORTCUTS.deselect),
 
       // Expand selection with shift + arrow keys
       register(KEYBOARD_SHORTCUTS.expandSelectionLeft),
@@ -1374,7 +1369,7 @@ export const SequenceEditor = () => {
           position: 'relative',
         }}
       >
-        <SequenceActionsBar onBeforeReadingModeChange={onBeforeReadingModeChange} />
+        <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />
         <SequenceEditorSearchBar />
       </Box>
       <Box

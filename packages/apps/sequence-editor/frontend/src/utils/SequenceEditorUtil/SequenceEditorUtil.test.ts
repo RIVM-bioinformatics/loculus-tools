@@ -101,62 +101,39 @@ describe('SequenceEditorUtil.getDiffHighlightingResult', () => {
   });
 });
 
-describe('SequenceEditorUtil.shouldClearSelectionOnReadingModeChange', () => {
+describe('SequenceEditorUtil.shouldClearSelectionOnReadingViewChange', () => {
   it.each([
     {
       expected: true,
       label: 'cell',
-      nextReadingMode: READING_MODE.AMINO_ACIDS,
-      readingMode: READING_MODE.NUCLEOTIDE,
       selection: { cells: { endCol: 2, endRow: 1, startCol: 1, startRow: 0 } },
     },
     {
       expected: true,
       label: 'column',
-      nextReadingMode: READING_MODE.AMINO_ACIDS,
-      readingMode: READING_MODE.NUCLEOTIDE,
       selection: { cols: [1, 2] },
     },
     {
       expected: false,
       label: 'row',
-      nextReadingMode: READING_MODE.AMINO_ACIDS,
-      readingMode: READING_MODE.NUCLEOTIDE,
       selection: { rows: [1, 2] },
     },
     {
       expected: false,
       label: 'empty column',
-      nextReadingMode: READING_MODE.AMINO_ACIDS,
-      readingMode: READING_MODE.NUCLEOTIDE,
       selection: { cols: [] },
     },
     {
       expected: false,
-      label: 'cell with no mode change',
-      nextReadingMode: READING_MODE.NUCLEOTIDE,
-      readingMode: READING_MODE.NUCLEOTIDE,
-      selection: { cells: { endCol: 2, endRow: 1, startCol: 1, startRow: 0 } },
-    },
-    {
-      expected: false,
       label: 'no selection',
-      nextReadingMode: READING_MODE.AMINO_ACIDS,
-      readingMode: READING_MODE.NUCLEOTIDE,
       selection: null,
     },
   ] satisfies Array<{
     expected: boolean;
     label: string;
-    nextReadingMode: READING_MODE;
-    readingMode: READING_MODE;
     selection: EditorSelection | null;
-  }>)('returns $expected for a $label selection', ({ expected, nextReadingMode, readingMode, selection }) => {
-    expect(SequenceEditorUtil.shouldClearSelectionOnReadingModeChange({
-      nextReadingMode,
-      readingMode,
-      selection,
-    })).toBe(expected);
+  }>)('returns $expected for a $label selection', ({ expected, selection }) => {
+    expect(SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selection)).toBe(expected);
   });
 });
 

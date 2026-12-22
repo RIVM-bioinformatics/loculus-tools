@@ -16,10 +16,10 @@ import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
 const readingFrames = [1, 2, 3] as const;
 
 type SequenceActionsBarProps = {
-  onBeforeReadingModeChange?: (readingMode: READING_MODE) => void;
+  onBeforeReadingViewChange?: () => void;
 };
 
-export const SequenceActionsBar = ({ onBeforeReadingModeChange }: SequenceActionsBarProps) => {
+export const SequenceActionsBar = ({ onBeforeReadingViewChange }: SequenceActionsBarProps) => {
   const isDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.isDiffHighlightingEnabled);
   const setIsDiffHighlightingEnabled = useStore(sequenceEditorStore, (state) => state.setIsDiffHighlightingEnabled);
   const setReadingMode = useStore(sequenceEditorStore, (state) => state.setReadingMode);
@@ -27,16 +27,21 @@ export const SequenceActionsBar = ({ onBeforeReadingModeChange }: SequenceAction
   const readingFrame = useStore(sequenceEditorStore, (state) => state.readingFrame ?? 1);
 
   const onReadingFrameChange = useCallback((frame: 1 | 2 | 3) => {
+    if (readingFrame !== frame) {
+      onBeforeReadingViewChange?.();
+    }
     sequenceEditorStore.setState({ readingFrame: frame });
-  }, []);
+  }, [onBeforeReadingViewChange, readingFrame]);
   const onReadingFrameOneClick = useCallback(() => onReadingFrameChange(1), [onReadingFrameChange]);
   const onReadingFrameTwoClick = useCallback(() => onReadingFrameChange(2), [onReadingFrameChange]);
   const onReadingFrameThreeClick = useCallback(() => onReadingFrameChange(3), [onReadingFrameChange]);
 
   const onReadingModeChange = useCallback((newReadingMode: READING_MODE) => {
-    onBeforeReadingModeChange?.(newReadingMode);
+    if (readingMode !== newReadingMode) {
+      onBeforeReadingViewChange?.();
+    }
     setReadingMode(newReadingMode);
-  }, [onBeforeReadingModeChange, setReadingMode]);
+  }, [onBeforeReadingViewChange, readingMode, setReadingMode]);
 
   const onDiffHighlightingButtonClick = useCallback(() => {
     setIsDiffHighlightingEnabled(!isDiffHighlightingEnabled);

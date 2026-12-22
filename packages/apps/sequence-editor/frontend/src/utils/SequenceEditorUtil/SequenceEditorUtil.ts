@@ -1253,17 +1253,8 @@ export class SequenceEditorUtil {
     });
   }
 
-  public static shouldClearSelectionOnReadingModeChange({
-    nextReadingMode,
-    readingMode,
-    selection,
-  }: {
-    nextReadingMode: READING_MODE;
-    readingMode: READING_MODE;
-    selection: EditorSelection | null;
-  }): boolean {
-    return readingMode !== nextReadingMode
-      && (selection?.cells !== undefined || Boolean(selection?.cols?.length));
+  public static shouldClearSelectionOnReadingViewChange(selection: EditorSelection | null): boolean {
+    return selection?.cells !== undefined || Boolean(selection?.cols?.length);
   }
 
   /**

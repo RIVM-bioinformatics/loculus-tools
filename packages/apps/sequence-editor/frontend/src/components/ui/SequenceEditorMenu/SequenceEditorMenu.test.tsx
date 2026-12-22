@@ -62,6 +62,7 @@ describe('SequenceEditorMenu', () => {
     const deselectItem = selectionMenu.items?.find((item) => item?.label === 'Deselect');
     const undoItem = editMenu.items?.find((item) => item?.label === 'Undo');
     const realignItem = alignMenu.items?.find((item) => item?.label === 'Re-align all sequences');
+    expect(deselectItem?.rightIcon).toBeTruthy();
     deselectItem?.callback?.();
     undoItem?.callback?.();
     realignItem?.callback?.();

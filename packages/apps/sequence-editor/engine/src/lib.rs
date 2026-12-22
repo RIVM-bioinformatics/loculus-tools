@@ -66,6 +66,34 @@ use serde::Serialize;
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 
+/// The core MSA engine. Owns the alignment matrix, row names, the reusable
+/// viewport buffer, and the bounded undo/redo stacks.
+#[wasm_bindgen]
+pub struct MsaEngine {
+    /// `nucleotide_sequences`; the inner matrix of ASCII bytes (e.g. `b'A'`, `b'-'`).
+    /// `aminoacid_sequences`; lazily computed 3-frame amino-acid translation cache.
+    /// `reading_frame`; the current reading frame for amino-acid translation (1, 2, or 3).
+    /// `names`; row names / identifiers (one per sequence, in order).
+    /// `alignment_width`; global alignment width (number of columns). Set to
+    /// the length of the longest sequence after all sequences are loaded.
+    /// `viewport_buffer`; reusable buffer for viewport extraction. Cleared and refilled on each `update_viewport` call to avoid per-scroll allocations.
+    /// `undo_stack` and `redo_stack`; bounded transactional history of compact edits.
+    pub(crate) nucleotide_sequences: Vec<Vec<u8>>,
+    pub(crate) aminoacid_sequences: Vec<Vec<u8>>,
+    pub(crate) codon_overlay: Vec<Vec<u8>>,
+    pub(crate) include_codon_map: bool,
+    pub(crate) include_translation_map: bool,
+    pub(crate) reading_frame: Option<u8>,
+    pub(crate) names: Vec<String>,
+    pub(crate) alignment_width: usize,
+    pub(crate) viewport_buffer: Vec<u8>,
+    pub(crate) undo_stack: VecDeque<UndoCommand>,
+    pub(crate) redo_stack: VecDeque<UndoCommand>,
+    pub(crate) history_bytes: usize,
+    pub(crate) max_undo_depth: usize,
+    pub(crate) max_history_bytes: usize,
+    pub(crate) revision: usize,
+}
 
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,35 +290,6 @@ pub enum MoveDirection {
     Right,
 }
 
-/// The core MSA engine. Owns the alignment matrix, row names, the reusable
-/// viewport buffer, and the bounded undo/redo stacks.
-#[wasm_bindgen]
-pub struct MsaEngine {
-    /// `nucleotide_sequences`; the inner matrix of ASCII bytes (e.g. `b'A'`, `b'-'`).
-    /// `aminoacid_sequences`; lazily computed 3-frame amino-acid translation cache.
-    /// `reading_frame`; the current reading frame for amino-acid translation (1, 2, or 3).
-    /// `names`; row names / identifiers (one per sequence, in order).
-    /// `alignment_width`; global alignment width (number of columns). Set to
-    /// the length of the longest sequence after all sequences are loaded.
-    /// `viewport_buffer`; reusable buffer for viewport extraction. Cleared and refilled on each `update_viewport` call to avoid per-scroll allocations.
-    /// `undo_stack` and `redo_stack`; bounded transactional history of compact edits.
-    nucleotide_sequences: Vec<Vec<u8>>,
-    aminoacid_sequences: Vec<Vec<u8>>,
-    codon_overlay: Vec<Vec<u8>>,
-    include_codon_map: bool,
-    include_translation_map: bool,
-    reading_frame: Option<u8>,
-    names: Vec<String>,
-    alignment_width: usize,
-    viewport_buffer: Vec<u8>,
-    undo_stack: VecDeque<UndoCommand>,
-    redo_stack: VecDeque<UndoCommand>,
-    history_bytes: usize,
-    max_undo_depth: usize,
-    max_history_bytes: usize,
-    revision: usize,
-}
-
 fn parse_fasta_records(
     fasta_content: &str,
 ) -> Result<(Vec<String>, Vec<Vec<u8>>), StructuredEngineError> {
@@ -417,17 +416,21 @@ impl MsaEngine {
     }
 
     /// Reset the engine to its initial empty state, clearing all sequences,
-    /// names, cached amino-acid translations, viewport buffer, and undo/redo history,
-    /// Advances the `revision` so in-flight async workflows are rejected.
+    /// names, cached amino-acid translations, viewport buffer, and undo/redo history.
+    /// Advances the `revision` so in-flight async workflows are rejected; the
+    /// result therefore always reports `changed: true`.
     #[wasm_bindgen]
-    pub fn reset(&mut self) {
-        let next_revision = self.revision.wrapping_add(1);
-        let max_undo_depth = self.max_undo_depth;
-        let max_history_bytes = self.max_history_bytes;
-        *self = Self::new();
-        self.revision = next_revision;
-        self.max_undo_depth = max_undo_depth;
-        self.max_history_bytes = max_history_bytes;
+    pub fn reset(&mut self) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            let next_revision = engine.revision.wrapping_add(1);
+            let max_undo_depth = engine.max_undo_depth;
+            let max_history_bytes = engine.max_history_bytes;
+            *engine = Self::new();
+            engine.revision = next_revision;
+            engine.max_undo_depth = max_undo_depth;
+            engine.max_history_bytes = max_history_bytes;
+            Ok(())
+        })
     }
 
     /// Get the current revision number of the engine.

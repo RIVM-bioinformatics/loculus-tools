@@ -5,25 +5,11 @@
 //! `wasm-bindgen`. Viewport extraction returns JavaScript typed arrays so the
 //! owning Web Worker can transfer their buffers across `postMessage` without
 //! handing out raw pointers into WASM linear memory.
-
-mod alphabets;
-mod constants;
-mod history;
-mod search_algorithms;
-
-use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
-use history::UndoCommand;
-use history::structs::{
-    DeleteAtSubsetRecord, DeleteColumnRecord, DeletedRowRecord, HorizontalMoveRecord,
-    InsertAtSubsetRecord, PrependedSequencesRecord, RowReorderRecord, SubstitutionRecord,
-};
-
-use alphabets::{is_amino, is_gap, is_iupac, translate_codon};
-use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};
-use search_algorithms::{MAX_SEARCH_RESULTS, Match, MatrixType, SearchResult, naive_search};
-use serde::Serialize;
-use std::collections::VecDeque;
-use wasm_bindgen::prelude::*;
+//!
+//! This crate root acts as the thin functional entrypoint: core primitives
+//! live at the root (`alphabets`, `constants`, `errors`, `modification`,
+//! `viewport`), while domain-specific logic lives in dedicated modules
+//! (`io`, `mutations`, `history`, `search`, `alignment`).
 
 // Bound to the JS `console.log`, so this works in both the main thread and
 // Web Worker (the engine's actual home) — both expose a global `console`.
@@ -47,6 +33,31 @@ macro_rules! console_log {
         let _ = format!($($arg)*);
     };
 }
+
+
+mod alphabets;
+mod constants;
+mod history;
+mod search_algorithms;
+mod data_modification;
+
+pub use data_modification::DataModificationResult;
+
+use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
+use history::UndoCommand;
+use history::structs::{
+    DeleteAtSubsetRecord, DeleteColumnRecord, DeletedRowRecord, HorizontalMoveRecord,
+    InsertAtSubsetRecord, PrependedSequencesRecord, RowReorderRecord, SubstitutionRecord,
+};
+
+use alphabets::{is_amino, is_gap, is_iupac, translate_codon};
+use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};
+use search_algorithms::{MAX_SEARCH_RESULTS, Match, MatrixType, SearchResult, naive_search};
+use serde::Serialize;
+use std::collections::VecDeque;
+use wasm_bindgen::prelude::*;
+
+
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

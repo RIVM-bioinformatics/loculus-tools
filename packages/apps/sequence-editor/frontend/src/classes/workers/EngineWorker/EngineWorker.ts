@@ -207,7 +207,11 @@ export class EngineWorker implements EngineWorkerApi {
   public async mutate(rows: number[], columns: number[], base: string): Promise<boolean> {
     const engine = await this.requireEngine();
     return this.runRevisionTrackedOperation(engine, () => {
-      engine.mutate_base(this.toRowIndices(rows), this.toRowIndices(columns), base.charCodeAt(0));
+      engine.mutate_base(
+        this.toRowIndices(rows),
+        this.toRowIndices(columns),
+        base.codePointAt(0) ?? 0,
+      );
     });
   }
 
@@ -348,7 +352,7 @@ export class EngineWorker implements EngineWorkerApi {
     }
 
     const viewportBuffer = new Uint8Array(rows * columns);
-    viewportBuffer.fill(' '.charCodeAt(0));
+    viewportBuffer.fill(' '.codePointAt(0) ?? 32);
     const sourceStartCol = Math.min(bounds.startCol, alignmentWidth);
     const visibleSequenceColumns = Math.min(columns, alignmentWidth - sourceStartCol);
     if (visibleSequenceColumns > 0) {

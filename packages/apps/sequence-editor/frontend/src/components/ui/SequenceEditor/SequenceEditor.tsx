@@ -364,11 +364,14 @@ export const SequenceEditor = () => {
               startRow: visibleGridRangeWithArguments.visibleGridRange.cache.startRow,
             };
             const { readingFrame, readingMode } = sequenceEditorStore.getState();
+            const viewportReadingFrame = readingMode !== READING_MODE.NUCLEOTIDE
+              ? readingFrame
+              : undefined;
             const viewportCommand = readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
               ? editorService.translate(bounds, readingFrame, abortController.signal)
               : editorService.viewport(
                 bounds,
-                readingMode !== READING_MODE.NUCLEOTIDE ? readingFrame : undefined,
+                viewportReadingFrame,
                 abortController.signal,
               );
             const viewportResult = await viewportCommand;

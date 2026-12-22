@@ -261,7 +261,7 @@ describe('EngineWorker', () => {
     await expect(new EngineWorker().load('>a\nACGT')).resolves.toBe(false);
   });
 
-  it('converts row and column indexes to unsigned typed arrays and bases to character codes', async () => {
+  it('converts row and column indexes to unsigned typed arrays and bases to code points', async () => {
     const worker = new EngineWorker();
     wasmMocks.engine.get_revision
       .mockReturnValueOnce(0)
@@ -281,7 +281,7 @@ describe('EngineWorker', () => {
     expect(wasmMocks.engine.mutate_base).toHaveBeenCalledWith(
       Uint32Array.from([1]),
       Uint32Array.from([2]),
-      'G'.charCodeAt(0),
+      'G'.codePointAt(0) ?? 0,
     );
   });
 

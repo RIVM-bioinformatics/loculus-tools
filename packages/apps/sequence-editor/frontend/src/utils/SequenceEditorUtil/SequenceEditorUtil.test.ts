@@ -402,10 +402,10 @@ describe('SequenceEditorUtil.drawCanvas cell text', () => {
       height: 100,
       width: 500,
     } as unknown as HTMLCanvasElement;
-    const aminoAcidCodonOverlay = Uint8Array.from('MMMKKKMMMPPP', (character) => character.charCodeAt(0));
+    const aminoAcidCodonOverlay = Uint8Array.from('MMMKKKMMMPPP', (character) => character.codePointAt(0) ?? 0);
     const referenceResult = {
       aminoAcidCodonOverlay,
-      bytes: Uint8Array.from('ATGAAA', (character) => character.charCodeAt(0)),
+      bytes: Uint8Array.from('ATGAAA', (character) => character.codePointAt(0) ?? 0),
       cols: 6,
       rows: 1,
       startCol: 0,
@@ -439,7 +439,7 @@ describe('SequenceEditorUtil.drawCanvas cell text', () => {
       selection: null,
       viewport: {
         aminoAcidCodonOverlay,
-        bytes: Uint8Array.from('ATGAAAATGCCC', (character) => character.charCodeAt(0)),
+        bytes: Uint8Array.from('ATGAAAATGCCC', (character) => character.codePointAt(0) ?? 0),
         cols: 6,
         rows: 2,
         startCol: 0,

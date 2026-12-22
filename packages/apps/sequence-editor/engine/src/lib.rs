@@ -1676,16 +1676,24 @@ impl MsaEngine {
         );
     }
 
-    /// Undo the most recent command. Returns `true` if an undo was applied,
-    /// `false` if the undo stack is empty or the command had no applicable target.
-    pub fn undo(&mut self) -> bool {
-        crate::history::apply_undo_action(self)
+    /// Undo the most recent command. Returns `changed: false` if the undo stack
+    /// is empty or the command had no applicable target. Never returns `Err`
+    /// today; the `Result` keeps the signature uniform with other mutations.
+    pub fn undo(&mut self) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            history::apply_undo_action(engine);
+            Ok(())
+        })
     }
 
-    /// Redo the most recently undone command. Returns `true` if a redo was
-    /// applied, `false` if the redo stack is empty or the command had no applicable target.
-    pub fn redo(&mut self) -> bool {
-        crate::history::apply_redo_action(self)
+    /// Redo the most recently undone command. Returns `changed: false` if the
+    /// redo stack is empty or the command had no applicable target. Never
+    /// returns `Err` today; the `Result` keeps the signature uniform.
+    pub fn redo(&mut self) -> Result<DataModificationResult, StructuredEngineError> {
+        self.track_modification(|engine| {
+            history::apply_redo_action(engine);
+            Ok(())
+        })
     }
 
     /// Number of commands on the undo stack.

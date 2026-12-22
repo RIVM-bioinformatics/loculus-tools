@@ -4,7 +4,7 @@
 // within the engine directory (e.g. packages/apps/<name>/engine/wasm).
 // Run with: node scripts/build-wasm.mjs
 
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { spawnSync } from 'child_process';
 import { homedir } from 'os';
 import { join } from 'path';
@@ -57,11 +57,13 @@ for (const packageName of packageNames) {
     wasmPackageJson.version = existingWasmPackageJson.version;
   }
   wasmPackageJson.license = 'EUPL-1.2';
+  wasmPackageJson.files = [...new Set([...(wasmPackageJson.files ?? []), 'README.md'])];
   wasmPackageJson.repository = {
     type: 'git',
     url: 'https://github.com/RIVM-bioinformatics/loculus-tools',
   };
   writeFileSync(wasmPackageJsonPath, JSON.stringify(wasmPackageJson, null, 2) + '\n');
+  copyFileSync(join(engineDir, 'README.md'), join(wasmDir, 'README.md'));
 
   rmSync(join(engineDir, 'target'), { recursive: true, force: true });
 }

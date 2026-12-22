@@ -1201,7 +1201,7 @@ export class SequenceEditorUtil {
 
   public static scrollToPosition(params: {
     geometry: GridGeometry;
-    scrollContainer: HTMLDivElement | null;
+    scrollContainer: null | Pick<HTMLDivElement, 'scrollLeft' | 'scrollTo' | 'scrollTop'>;
     x: null | number;
     y: null | number;
   }): void {
@@ -1222,7 +1222,7 @@ export class SequenceEditorUtil {
 
   public static scrollToSearchResult(params: {
     geometry: GridGeometry;
-    scrollContainer: HTMLDivElement | null;
+    scrollContainer: null | Pick<HTMLDivElement, 'scrollLeft' | 'scrollTo' | 'scrollTop'>;
     searchResult: EngineSearchResult | null;
     searchResultHighlightedIndex: null | number;
   }): void {

@@ -20,6 +20,8 @@ jobs:
       common-frontend-tag-name: ${{ steps.release.outputs['packages/common/frontend--tag_name'] }}
       phylogeny-viewer-release-created: ${{ steps.release.outputs['packages/apps/phylogeny-viewer/frontend--release_created'] }}
       phylogeny-viewer-tag-name: ${{ steps.release.outputs['packages/apps/phylogeny-viewer/frontend--tag_name'] }}
+      propagator-release-created: ${{ steps.release.outputs['packages/apps/propagator/frontend--release_created'] }}
+      propagator-tag-name: ${{ steps.release.outputs['packages/apps/propagator/frontend--tag_name'] }}
       sequence-editor-release-created: ${{ steps.release.outputs['packages/apps/sequence-editor/frontend--release_created'] }}
       sequence-editor-tag-name: ${{ steps.release.outputs['packages/apps/sequence-editor/frontend--tag_name'] }}
       sequence-editor-wasm-release-created: ${{ steps.release.outputs['packages/apps/sequence-editor/engine--release_created'] }}
@@ -69,6 +71,10 @@ jobs:
           - package-name: "@rivm-loculus-tools/phylogeny-viewer"
             release-created: phylogeny-viewer-release-created
             tag-name: phylogeny-viewer-tag-name
+            build-wasm: false
+          - package-name: "@rivm-loculus-tools/propagator"
+            release-created: propagator-release-created
+            tag-name: propagator-tag-name
             build-wasm: false
           - package-name: "@rivm-loculus-tools/sequence-editor"
             release-created: sequence-editor-release-created

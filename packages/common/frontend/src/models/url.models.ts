@@ -6,4 +6,5 @@ export type UrlParams = {
   inputMetadataUrl?: string;
   organism?: string;
   returnUrl?: string;
+  targetOrganism?: string;
 };

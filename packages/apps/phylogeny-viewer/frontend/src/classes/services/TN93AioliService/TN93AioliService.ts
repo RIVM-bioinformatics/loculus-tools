@@ -39,12 +39,10 @@ export class TN93AioliService extends AioliServiceAbstract implements AioliServi
     const matrix = Array.from({ length: n }, () => Array<number>(n).fill(0));
 
     for (const entry of entries) {
-      const i = indexMap.get(entry.seq1);
-      const j = indexMap.get(entry.seq2);
-      if (i !== undefined && j !== undefined) {
-        matrix[i][j] = entry.distance;
-        matrix[j][i] = entry.distance; // symmetric
-      }
+      const i = indexMap.get(entry.seq1)!;
+      const j = indexMap.get(entry.seq2)!;
+      matrix[i][j] = entry.distance;
+      matrix[j][i] = entry.distance; // symmetric
     }
 
     return { matrix, taxa };

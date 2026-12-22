@@ -1,7 +1,8 @@
-//! Sequence alphabets for the sequence-editor engine.
+//! Sequence alphabets and nucleotide-to-amino-acid translation for the sequence-editor engine.
 //!
-//! Provides a bitset-based [`Alphabet`] type and pre-built constants for
-//! IUPAC nucleotide codes, gap characters, and a stub for amino acids.
+//! Provides a bitset-based [`Alphabet`] type, pre-built constants for
+//! IUPAC nucleotide codes, gap characters, and amino acids, plus pure
+//! codon and three-frame sequence translation helpers.
 
 // Alphabet type
 
@@ -165,3 +166,4 @@ pub const fn translate_codon(codon: [u8; 3]) -> u8 {
         _ => b'X',
     }
 }
+

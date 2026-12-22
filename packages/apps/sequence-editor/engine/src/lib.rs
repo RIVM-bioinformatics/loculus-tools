@@ -2175,12 +2175,8 @@ pub fn align_fasta(fasta_content: &str) -> Result<String, StructuredEngineError>
     format_fasta_string(&aligned_names, &aligned_sequences)
 }
 
-// Unit tests live in separate files to keep the implementation modules focused
-// on their code. They are only compiled under `#[cfg(test)]` (with history
-// tests nested in `history/tests.rs` as `history::tests::...`).
+// Root-layer unit tests, shared fixtures, and cross-module workflow tests live
+// under `src/tests/`. Domain-specific unit tests live inside each domain
+// module's own `tests.rs` (`io`, `mutations`, `history`, `search`, `alignment`).
 #[cfg(test)]
-mod alphabets_tests;
-#[cfg(test)]
-mod engine_tests;
-#[cfg(test)]
-mod search_algorithms_tests;
+mod tests;

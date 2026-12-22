@@ -225,6 +225,7 @@ export class SequenceEditorUtil {
         }
       }
 
+      context.font = '12px monospace';
       const cellSearchState = SequenceEditorUtil.drawCells({
         bytes,
         cellHeight,

@@ -1364,6 +1364,9 @@ export const SequenceEditor = () => {
         onMouseUp={onContainerMouseUp}
         ref={containerRef}
         sx={{
+          '&:focus-visible': {
+            outline: 'none',
+          },
           height: `calc(100% - ${theme.spacing(3)})`,
           marginBottom: theme.spacing(3),
           position: 'relative',

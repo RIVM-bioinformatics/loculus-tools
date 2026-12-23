@@ -10,6 +10,7 @@ This is a pnpm/lerna monorepo. Each tool lives under `packages/<name>` and typic
 - [`phylogeny-viewer`](packages/apps/phylogeny-viewer/frontend/README.md) — client-side interactive phylogenetic tree analysis tool.
 - [`record-merger`](packages/apps/record-merger) — record merging tool.
 - [`sequence-editor`](packages/apps/sequence-editor/README.md) — WebAssembly MSA (Multiple Sequence Alignment) editor.
+- [`propagator`](packages/apps/propagator/README.md) — authenticated FASTA and metadata submission to a target Loculus organism.
 
 ## Prerequisites
 
@@ -47,6 +48,7 @@ stored in the container. To run Keycloak without the demo apps, use
 The realm `loculus-tools` is imported with the public OIDC client `backend-client`.
 Its redirect URLs are `https://localhost:5020/*` for the phylogeny viewer demo
 and `https://localhost:5021/*` for the sequence editor demo, matching their Vite
+and `https://localhost:5022/*` for the propagator demo, matching their Vite
 development server ports. Keycloak is available at <http://localhost:8080>;
 the local admin credentials default to `admin` / `admin` and can be overridden
 with `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD`. These defaults are
@@ -77,6 +79,7 @@ Run from the repo root (see [package.json](package.json)):
 - `pnpm update-exports` — regenerate package exports maps.
 - `pnpm clean` — remove all `node_modules` (via lerna).
 - `pnpm start-phylogeny-viewer` — start the phylogeny-viewer dev server.
+- `pnpm start-propagator` — start the propagator demo.
 
 ## Common URLS
 

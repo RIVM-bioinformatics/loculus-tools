@@ -12,10 +12,17 @@ import {
 import {
   EDITOR_DIRECTION,
   EDITOR_PATH_PROPERTIES_TYPE,
+  MATRIX_TYPE,
   READING_MODE,
 } from '../../models/editor.models';
-import type { EditorSelection } from '../../models/editor.models';
-import { NucleotideSymbol } from '../../models/palette.models';
+import type {
+  EditorSelection,
+  EngineMeta,
+} from '../../models/editor.models';
+import {
+  AminoAcidSymbol,
+  NucleotideSymbol,
+} from '../../models/palette.models';
 import {
   ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE,
   ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
@@ -23,6 +30,14 @@ import {
 } from '../../constants';
 
 import { SequenceEditorUtil } from './SequenceEditorUtil';
+
+const engineMeta: EngineMeta = {
+  alignmentWidth: 8,
+  redoDepth: 0,
+  revision: 0,
+  sequenceCount: 6,
+  undoDepth: 0,
+};
 
 describe('SequenceEditorUtil.getDiffHighlightingResult', () => {
   it('uses the no-difference marker when the cell matches the reference', () => {
@@ -93,6 +108,42 @@ describe('SequenceEditorUtil.getDisplayAlignmentWidth', () => {
 
   it('preserves nucleotide columns in other reading modes', () => {
     expect(SequenceEditorUtil.getDisplayAlignmentWidth(10, READING_MODE.NUCLEOTIDE)).toBe(10);
+  });
+});
+
+describe('SequenceEditorUtil.shouldClearSelectionOnReadingViewChange', () => {
+  it.each([
+    {
+      expected: true,
+      label: 'cell',
+      selection: { cells: { endCol: 2, endRow: 1, startCol: 1, startRow: 0 } },
+    },
+    {
+      expected: true,
+      label: 'column',
+      selection: { cols: [1, 2] },
+    },
+    {
+      expected: false,
+      label: 'row',
+      selection: { rows: [1, 2] },
+    },
+    {
+      expected: false,
+      label: 'empty column',
+      selection: { cols: [] },
+    },
+    {
+      expected: false,
+      label: 'no selection',
+      selection: null,
+    },
+  ] satisfies Array<{
+    expected: boolean;
+    label: string;
+    selection: EditorSelection | null;
+  }>)('returns $expected for a $label selection', ({ expected, selection }) => {
+    expect(SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selection)).toBe(expected);
   });
 });
 
@@ -238,34 +289,32 @@ describe('SequenceEditorUtil.drawCanvas reference-row controls', () => {
   });
 });
 
-describe('SequenceEditorUtil.drawCanvas amino-acid padding', () => {
-  it('renders every padded amino-acid cell with the blank-cell background', () => {
+describe('SequenceEditorUtil.drawCanvas cell text', () => {
+  it('uses the intended font for cells on the initial render', () => {
     class MockPath2D {
       public closePath = vi.fn();
       public rect = vi.fn();
     }
 
     vi.stubGlobal('Path2D', MockPath2D);
-    let fillStyle = '';
-    const cellBackgrounds: string[] = [];
+    let currentFont = '10px sans-serif';
+    const textFonts: string[] = [];
     const context = {
       arc: vi.fn(),
       beginPath: vi.fn(),
       clearRect: vi.fn(),
       clip: vi.fn(),
       fill: vi.fn(),
-      fillRect: vi.fn((x: number, y: number) => {
-        if (y === DEFAULT_GRID_GEOMETRY.rulerHeight && x >= 304) {
-          cellBackgrounds.push(fillStyle);
-        }
+      fillRect: vi.fn(),
+      fillText: vi.fn(() => {
+        textFonts.push(currentFont);
       }),
-      get fillStyle() {
-        return fillStyle;
+      get font() {
+        return currentFont;
       },
-      set fillStyle(value: string) {
-        fillStyle = value;
+      set font(value: string) {
+        currentFont = value;
       },
-      fillText: vi.fn(),
       lineTo: vi.fn(),
       measureText: vi.fn(() => ({ width: 0 })),
       moveTo: vi.fn(),
@@ -288,14 +337,13 @@ describe('SequenceEditorUtil.drawCanvas amino-acid padding', () => {
       devicePixelRatio: 1,
       geometry: DEFAULT_GRID_GEOMETRY,
       meta: {
-        alignmentWidth: 5,
+        alignmentWidth: 1,
         redoDepth: 0,
         revision: 0,
         sequenceCount: 1,
         undoDepth: 0,
       },
       nucleotidePalette: ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
-      readingMode: READING_MODE.AMINO_ACIDS,
       rowNames: ['sequence'],
       rowNamesStartRow: 0,
       scrollLeft: 0,
@@ -304,9 +352,8 @@ describe('SequenceEditorUtil.drawCanvas amino-acid padding', () => {
       searchResultHighlightedIndex: null,
       selection: null,
       viewport: {
-        aminoAcidCodonOverlay: new Uint8Array([...'MMM  '].map((character) => character.charCodeAt(0))),
-        bytes: new Uint8Array([...'ATG  '].map((character) => character.charCodeAt(0))),
-        cols: 5,
+        bytes: new Uint8Array([65]),
+        cols: 1,
         rows: 1,
         startCol: 0,
         startRow: 0,
@@ -315,13 +362,120 @@ describe('SequenceEditorUtil.drawCanvas amino-acid padding', () => {
       viewportWidth: 400,
     });
 
+    expect(textFonts).toEqual(['12px monospace', '12px monospace']);
+  });
+
+  it('highlights equal amino acids across all three underlying cells', () => {
+    class MockPath2D {
+      public closePath = vi.fn();
+      public rect = vi.fn();
+    }
+
+    vi.stubGlobal('Path2D', MockPath2D);
+    let fillStyle = '';
+    const cellBackgrounds: Array<{ color: string; x: number }> = [];
+    const cellLabels: Array<{ label: string; x: number }> = [];
+    const context = {
+      arc: vi.fn(),
+      beginPath: vi.fn(),
+      clearRect: vi.fn(),
+      clip: vi.fn(),
+      fill: vi.fn(),
+      fillRect: vi.fn((x: number, y: number) => {
+        if (y === 48 && x >= 304 && x < 412) {
+          cellBackgrounds.push({ color: fillStyle, x });
+        }
+      }),
+      get fillStyle() {
+        return fillStyle;
+      },
+      set fillStyle(value: string) {
+        fillStyle = value;
+      },
+      fillText: vi.fn((label: string, x: number, y: number) => {
+        if (y === 59 && x >= 313 && x < 412) {
+          cellLabels.push({ label, x });
+        }
+      }),
+      lineTo: vi.fn(),
+      measureText: vi.fn(() => ({ width: 0 })),
+      moveTo: vi.fn(),
+      rect: vi.fn(),
+      restore: vi.fn(),
+      save: vi.fn(),
+      setTransform: vi.fn(),
+      stroke: vi.fn(),
+      translate: vi.fn(),
+    };
+    const canvasElement = {
+      getContext: () => context,
+      height: 100,
+      width: 500,
+    } as unknown as HTMLCanvasElement;
+    const aminoAcidCodonOverlay = Uint8Array.from('MMMKKKMMMPPP', (character) => character.codePointAt(0) ?? 0);
+    const referenceResult = {
+      aminoAcidCodonOverlay,
+      bytes: Uint8Array.from('ATGAAA', (character) => character.codePointAt(0) ?? 0),
+      cols: 6,
+      rows: 1,
+      startCol: 0,
+      startRow: 0,
+    };
+
+    SequenceEditorUtil.drawCanvas({
+      aminoAcidPalette: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE,
+      canvasElement,
+      devicePixelRatio: 1,
+      diffHighlightingReferenceRow: 0,
+      diffHighlightingReferenceRowResult: referenceResult,
+      geometry: DEFAULT_GRID_GEOMETRY,
+      isDiffHighlightingEnabled: true,
+      meta: {
+        alignmentWidth: 6,
+        redoDepth: 0,
+        revision: 0,
+        sequenceCount: 2,
+        undoDepth: 0,
+      },
+      nucleotidePalette: ALI_VIEW_DEFAULT_NUCLEOTIDE_PALETTE,
+      readingFrame: 1,
+      readingMode: READING_MODE.AMINO_ACIDS,
+      rowNames: ['reference', 'sequence'],
+      rowNamesStartRow: 0,
+      scrollLeft: 0,
+      scrollTop: 0,
+      searchResult: null,
+      searchResultHighlightedIndex: null,
+      selection: null,
+      viewport: {
+        aminoAcidCodonOverlay,
+        bytes: Uint8Array.from('ATGAAAATGCCC', (character) => character.codePointAt(0) ?? 0),
+        cols: 6,
+        rows: 2,
+        startCol: 0,
+        startRow: 0,
+      },
+      viewportHeight: 100,
+      viewportWidth: 500,
+    });
+
     expect(cellBackgrounds).toEqual([
-      '#0F549B',
-      '#0F549B',
-      '#0F549B',
-      '#f7f8f9',
-      '#f7f8f9',
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 304 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 322 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.NO_DIFF].background, x: 340 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 358 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 376 },
+      { color: ALI_VIEW_DEFAULT_AMINO_ACID_PALETTE.paletteColors[AminoAcidSymbol.P].background, x: 394 },
     ]);
+    expect(cellLabels).toEqual([
+      { label: '', x: 313 },
+      { label: '•', x: 331 },
+      { label: '', x: 349 },
+      { label: '', x: 367 },
+      { label: 'P', x: 385 },
+      { label: '', x: 403 },
+    ]);
+    expect(cellLabels.filter(({ label }) => label === '•')).toHaveLength(1);
   });
 });
 
@@ -432,5 +586,408 @@ describe('SequenceEditorUtil.getShiftClickSelection', () => {
       endPath: { row: 5, type: EDITOR_PATH_PROPERTIES_TYPE.LABEL },
       startPath: { col: 2, type: EDITOR_PATH_PROPERTIES_TYPE.RULER },
     })).toBeUndefined();
+  });
+});
+
+describe('SequenceEditorUtil.getExpandedSelection', () => {
+  it.each([
+    [
+      EDITOR_DIRECTION.LEFT,
+      { endCol: 2, endRow: 2, startCol: 1, startRow: 2 },
+      { endCol: 2, endRow: 2, startCol: 0, startRow: 2 },
+    ],
+    [
+      EDITOR_DIRECTION.RIGHT,
+      { endCol: 3, endRow: 2, startCol: 2, startRow: 2 },
+      { endCol: 4, endRow: 2, startCol: 2, startRow: 2 },
+    ],
+    [
+      EDITOR_DIRECTION.UP,
+      { endCol: 2, endRow: 2, startCol: 2, startRow: 1 },
+      { endCol: 2, endRow: 2, startCol: 2, startRow: 0 },
+    ],
+    [
+      EDITOR_DIRECTION.DOWN,
+      { endCol: 2, endRow: 3, startCol: 2, startRow: 2 },
+      { endCol: 2, endRow: 4, startCol: 2, startRow: 2 },
+    ],
+  ] as const)('expands a cell selection in direction %s', (direction, currentCells, expectedCells) => {
+    const initialCells = {
+      endCol: 3,
+      endRow: 3,
+      startCol: 2,
+      startRow: 2,
+    };
+
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: currentCells },
+      { cells: initialCells },
+      direction,
+      engineMeta,
+    )).toEqual({ cells: expectedCells });
+  });
+
+  it('returns null when a cell selection cannot expand past a boundary or lacks its anchor', () => {
+    const topLeftCell = { endCol: 0, endRow: 0, startCol: 0, startRow: 0 };
+    const bottomRightCell = { endCol: 7, endRow: 5, startCol: 7, startRow: 5 };
+
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: topLeftCell },
+      { cells: topLeftCell },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: bottomRightCell },
+      { cells: bottomRightCell },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: topLeftCell },
+      { cells: topLeftCell },
+      EDITOR_DIRECTION.UP,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: bottomRightCell },
+      { cells: bottomRightCell },
+      EDITOR_DIRECTION.DOWN,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cells: topLeftCell },
+      { rows: [0] },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toBeNull();
+  });
+
+  it('expands and contracts column selections while keeping row selections unchanged', () => {
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cols: [2] },
+      { cols: [2] },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toEqual({ cols: [1, 2] });
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cols: [2] },
+      { cols: [2] },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toEqual({ cols: [2, 3] });
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cols: [2, 3] },
+      { cols: [2] },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toEqual({ cols: [2] });
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { cols: [1, 2] },
+      { cols: [2] },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toEqual({ cols: [2] });
+    expect(SequenceEditorUtil.getExpandedSelection(
+      { rows: [2, 3] },
+      { rows: [2] },
+      EDITOR_DIRECTION.UP,
+      engineMeta,
+    )).toEqual({ rows: [2, 3] });
+  });
+});
+
+describe('SequenceEditorUtil row movement selection helpers', () => {
+  it('moves row and cell selections to either end of the sequence list', () => {
+    expect(SequenceEditorUtil.getMovedRowsEndSelection(
+      { rows: [2, 4] },
+      EDITOR_DIRECTION.UP,
+      engineMeta,
+    )).toEqual({ rows: [0, 1] });
+    expect(SequenceEditorUtil.getMovedRowsEndSelection(
+      { cells: { endCol: 4, endRow: 3, startCol: 2, startRow: 2 } },
+      EDITOR_DIRECTION.DOWN,
+      engineMeta,
+    )).toEqual({ cells: { endCol: 4, endRow: 5, startCol: 2, startRow: 4 } });
+    expect(SequenceEditorUtil.getMovedRowsEndSelection({ rows: [1] }, EDITOR_DIRECTION.UP, null)).toBeNull();
+    expect(SequenceEditorUtil.getMovedRowsGroupedSelection(null, 0, engineMeta)).toBeNull();
+    expect(SequenceEditorUtil.getMovedRowsGroupedSelection({ cols: [1] }, 0, engineMeta)).toBeNull();
+  });
+
+  it('moves selected rows relatively and leaves boundary selections unchanged', () => {
+    expect(SequenceEditorUtil.getMovedRowsRelativeSelection(
+      { cells: { endCol: 3, endRow: 3, startCol: 1, startRow: 2 } },
+      EDITOR_DIRECTION.UP,
+      engineMeta,
+    )).toEqual({ cells: { endCol: 3, endRow: 2, startCol: 1, startRow: 1 } });
+    expect(SequenceEditorUtil.getMovedRowsRelativeSelection(
+      { rows: [2, 4] },
+      EDITOR_DIRECTION.DOWN,
+      engineMeta,
+    )).toEqual({ rows: [3, 5] });
+    expect(SequenceEditorUtil.getMovedRowsRelativeSelection(
+      { rows: [0, 1] },
+      EDITOR_DIRECTION.UP,
+      engineMeta,
+    )).toEqual({ rows: [0, 1] });
+    expect(SequenceEditorUtil.getMovedRowsRelativeSelection(
+      { rows: [1, 2] },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getMovedRowsRelativeSelection(null, EDITOR_DIRECTION.UP, engineMeta)).toBeNull();
+  });
+
+  it('moves cell and column selections within alignment bounds', () => {
+    expect(SequenceEditorUtil.getMovedSelection(
+      { cells: { endCol: 3, endRow: 2, startCol: 2, startRow: 1 } },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toEqual({ cells: { endCol: 2, endRow: 2, startCol: 1, startRow: 1 } });
+    expect(SequenceEditorUtil.getMovedSelection(
+      { cols: [2, 4] },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toEqual({ cols: [3, 5] });
+    expect(SequenceEditorUtil.getMovedSelection(
+      { rows: [1, 2] },
+      EDITOR_DIRECTION.DOWN,
+      engineMeta,
+    )).toEqual({ rows: [2, 3] });
+    expect(SequenceEditorUtil.getMovedSelection(
+      { cols: [0] },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getMovedSelection(
+      { cells: { endCol: 7, endRow: 2, startCol: 7, startRow: 1 } },
+      EDITOR_DIRECTION.RIGHT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getMovedSelection(
+      { rows: [1] },
+      EDITOR_DIRECTION.LEFT,
+      engineMeta,
+    )).toBeNull();
+    expect(SequenceEditorUtil.getMovedSelection({ rows: [1] }, EDITOR_DIRECTION.UP, null)).toBeNull();
+  });
+});
+
+describe('SequenceEditorUtil.getMutateArguments', () => {
+  it('expands cell, column, and row selections to their affected cells', () => {
+    expect(SequenceEditorUtil.getMutateArguments(
+      { cells: { endCol: 3, endRow: 2, startCol: 2, startRow: 1 } },
+      engineMeta,
+      1,
+    )).toEqual({ columns: [3, 4], rows: [1, 2] });
+    expect(SequenceEditorUtil.getMutateArguments(
+      { cols: [1, 4] },
+      engineMeta,
+      -1,
+    )).toEqual({ columns: [0, 3], rows: [0, 1, 2, 3, 4, 5] });
+    expect(SequenceEditorUtil.getMutateArguments(
+      { rows: [3, 5] },
+      engineMeta,
+      2,
+    )).toEqual({ columns: [2, 3, 4, 5, 6, 7, 8, 9], rows: [3, 5] });
+    expect(SequenceEditorUtil.getMutateArguments(null, engineMeta)).toBeUndefined();
+  });
+});
+
+describe('SequenceEditorUtil post-edit selection helpers', () => {
+  it('moves row and cell selections down by the number of pasted FASTA records', () => {
+    const insertedFasta = '>new-a\nAAAA\n>new-b\nCCCC';
+
+    expect(SequenceEditorUtil.getPostPasteSequencesSelection({ rows: [2] }, insertedFasta)).toEqual({ rows: [4] });
+    expect(SequenceEditorUtil.getPostPasteSequencesSelection(
+      { cells: { endCol: 3, endRow: 2, startCol: 1, startRow: 1 } },
+      insertedFasta,
+    )).toEqual({ cells: { endCol: 3, endRow: 4, startCol: 1, startRow: 3 } });
+    expect(SequenceEditorUtil.getPostPasteSequencesSelection({ cols: [1, 2] }, insertedFasta)).toEqual({ cols: [1, 2] });
+    expect(SequenceEditorUtil.getPostPasteSequencesSelection(null, insertedFasta)).toBeNull();
+  });
+
+  it('advances editable selections after left or right insertion without crossing the left boundary', () => {
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { cells: { endCol: 3, endRow: 2, startCol: 2, startRow: 1 } },
+      EDITOR_DIRECTION.RIGHT,
+    )).toEqual({ cells: { endCol: 4, endRow: 2, startCol: 3, startRow: 1 } });
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { cells: { endCol: 1, endRow: 2, startCol: 0, startRow: 1 } },
+      EDITOR_DIRECTION.LEFT,
+    )).toEqual({ cells: { endCol: 1, endRow: 2, startCol: 0, startRow: 1 } });
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { cols: [2, 4] },
+      EDITOR_DIRECTION.LEFT,
+    )).toEqual({ cols: [1, 3] });
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { cols: [0, 1] },
+      EDITOR_DIRECTION.LEFT,
+    )).toEqual({ cols: [0, 1] });
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { rows: [2] },
+      EDITOR_DIRECTION.RIGHT,
+    )).toEqual({ rows: [2] });
+    expect(SequenceEditorUtil.getPostUpsertSelection(
+      { cells: { endCol: 1, endRow: 1, startCol: 1, startRow: 1 } },
+      EDITOR_DIRECTION.DOWN,
+    )).toEqual({ cells: { endCol: 1, endRow: 1, startCol: 1, startRow: 1 } });
+    expect(SequenceEditorUtil.getPostUpsertSelection(null, EDITOR_DIRECTION.RIGHT)).toBeNull();
+  });
+
+  it('returns rows only when a row movement can change their position', () => {
+    expect(SequenceEditorUtil.getRowsToMove({ rows: [1, 3] }, EDITOR_DIRECTION.UP, engineMeta)).toEqual([1, 3]);
+    expect(SequenceEditorUtil.getRowsToMove(
+      { cells: { endCol: 3, endRow: 3, startCol: 2, startRow: 2 } },
+      EDITOR_DIRECTION.DOWN,
+      engineMeta,
+    )).toEqual([2, 3]);
+    expect(SequenceEditorUtil.getRowsToMove({ rows: [0, 1] }, EDITOR_DIRECTION.UP, engineMeta)).toBeUndefined();
+    expect(SequenceEditorUtil.getRowsToMove({ rows: [4, 5] }, EDITOR_DIRECTION.DOWN, engineMeta)).toBeUndefined();
+    expect(SequenceEditorUtil.getRowsToMove({ rows: [0, 1, 2, 3, 4, 5] }, EDITOR_DIRECTION.UP, engineMeta)).toBeUndefined();
+    expect(SequenceEditorUtil.getRowsToMove({ cols: [0] }, EDITOR_DIRECTION.DOWN, engineMeta)).toBeUndefined();
+  });
+});
+
+describe('SequenceEditorUtil path and upsert helpers', () => {
+  it('derives selections from compatible ruler, cell, and label paths', () => {
+    expect(SequenceEditorUtil.getSelectionFromPathProperties({
+      endPath: { col: 4, row: 1, type: EDITOR_PATH_PROPERTIES_TYPE.CELL },
+      startPath: { col: 2, type: EDITOR_PATH_PROPERTIES_TYPE.RULER },
+    })).toEqual({ cols: [2, 3, 4] });
+    expect(SequenceEditorUtil.getSelectionFromPathProperties({
+      endPath: { col: 1, row: 2, type: EDITOR_PATH_PROPERTIES_TYPE.CELL },
+      startPath: { col: 3, row: 4, type: EDITOR_PATH_PROPERTIES_TYPE.CELL },
+    })).toEqual({ cells: { endCol: 3, endRow: 4, startCol: 1, startRow: 2 } });
+    expect(SequenceEditorUtil.getSelectionFromPathProperties({
+      endPath: { row: 5, type: EDITOR_PATH_PROPERTIES_TYPE.LABEL },
+      startPath: { row: 2, type: EDITOR_PATH_PROPERTIES_TYPE.LABEL },
+    })).toEqual({ rows: [2, 3, 4, 5] });
+    expect(SequenceEditorUtil.getSelectionFromPathProperties({
+      endPath: { type: EDITOR_PATH_PROPERTIES_TYPE.DIVIDER },
+      startPath: { type: EDITOR_PATH_PROPERTIES_TYPE.DIVIDER },
+    })).toBeUndefined();
+  });
+
+  it('builds upsert coordinates from cell, column, and row selections', () => {
+    expect(SequenceEditorUtil.getUpsertArguments(
+      { cells: { endCol: 4, endRow: 2, startCol: 2, startRow: 1 } },
+      engineMeta,
+      -1,
+    )).toEqual({ col: 1, rows: [1, 2] });
+    expect(SequenceEditorUtil.getUpsertArguments(
+      { cols: [3, 5] },
+      engineMeta,
+      1,
+    )).toEqual({ col: 4, rows: [0, 1, 2, 3, 4, 5] });
+    expect(SequenceEditorUtil.getUpsertArguments(
+      { rows: [2, 4] },
+      engineMeta,
+    )).toEqual({ col: 0, rows: [2, 4] });
+    expect(SequenceEditorUtil.getUpsertArguments(null, engineMeta)).toBeUndefined();
+  });
+});
+
+describe('SequenceEditorUtil viewport and scroll helpers', () => {
+  it('keeps visible and cached grid bounds within the alignment', () => {
+    const geometry = {
+      cellHeight: 5,
+      cellWidth: 10,
+      dividerWidth: 2,
+      labelWidth: 20,
+      numOverscanCols: 1,
+      numOverscanRows: 2,
+      rulerHeight: 5,
+    };
+    const visibleGridRange = SequenceEditorUtil.getVisibleGridRange({
+      geometry,
+      numCols: 10,
+      numRows: 6,
+      scrollLeft: 10,
+      scrollTop: 10,
+      viewportHeight: 20,
+      viewportWidth: 32,
+    });
+
+    expect(visibleGridRange).toEqual({
+      cache: { endCol: 4, endRow: 6, startCol: 0, startRow: 0 },
+      visible: { endCol: 3, endRow: 5, startCol: 1, startRow: 1 },
+    });
+    expect(SequenceEditorUtil.isWithinGridRange({
+      cachedGridRange: visibleGridRange.cache,
+      visibleGridRange: visibleGridRange.visible,
+    })).toBe(true);
+    expect(SequenceEditorUtil.isWithinGridRange({
+      cachedGridRange: { endCol: 2, endRow: 5, startCol: 0, startRow: 0 },
+      visibleGridRange: visibleGridRange.visible,
+    })).toBe(false);
+  });
+
+  it('scrolls to one-based coordinates and preserves axes that were omitted', () => {
+    const scrollTo = vi.fn();
+    const scrollContainer = {
+      scrollLeft: 12,
+      scrollTo,
+      scrollTop: 20,
+    } satisfies Pick<HTMLDivElement, 'scrollLeft' | 'scrollTo' | 'scrollTop'>;
+
+    SequenceEditorUtil.scrollToPosition({
+      geometry: DEFAULT_GRID_GEOMETRY,
+      scrollContainer,
+      x: 3,
+      y: 2,
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith({
+      left: 2 * DEFAULT_GRID_GEOMETRY.cellWidth,
+      top: DEFAULT_GRID_GEOMETRY.cellHeight,
+    });
+
+    SequenceEditorUtil.scrollToPosition({
+      geometry: DEFAULT_GRID_GEOMETRY,
+      scrollContainer,
+      x: null,
+      y: null,
+    });
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 12, top: 20 });
+    SequenceEditorUtil.scrollToPosition({
+      geometry: DEFAULT_GRID_GEOMETRY,
+      scrollContainer: null,
+      x: 1,
+      y: 1,
+    });
+    expect(scrollTo).toHaveBeenCalledTimes(2);
+  });
+
+  it('scrolls to a highlighted search result and ignores missing results', () => {
+    const scrollTo = vi.fn();
+    const scrollContainer = {
+      scrollLeft: 0,
+      scrollTo,
+      scrollTop: 0,
+    } satisfies Pick<HTMLDivElement, 'scrollLeft' | 'scrollTo' | 'scrollTop'>;
+    const searchResult = {
+      num_matches: 1,
+      positions: [{ col: 4, matrix_type: MATRIX_TYPE.NUCLEOTIDE, row: 2 }],
+      query: 'A',
+      truncated: false,
+    };
+
+    SequenceEditorUtil.scrollToSearchResult({
+      geometry: DEFAULT_GRID_GEOMETRY,
+      scrollContainer,
+      searchResult,
+      searchResultHighlightedIndex: 0,
+    });
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith({
+      left: 4 * DEFAULT_GRID_GEOMETRY.cellWidth,
+      top: 2 * DEFAULT_GRID_GEOMETRY.cellHeight,
+    });
+
+    SequenceEditorUtil.scrollToSearchResult({
+      geometry: DEFAULT_GRID_GEOMETRY,
+      scrollContainer,
+      searchResult: null,
+      searchResultHighlightedIndex: null,
+    });
   });
 });

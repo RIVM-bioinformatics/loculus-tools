@@ -960,6 +960,41 @@ fn translate_invalid_reading_frame_returns_structured_error() {
 }
 
 #[test]
+fn reading_frame_getter_returns_the_current_frame() {
+    let mut e = MsaEngine::new();
+    assert_eq!(e.get_reading_frame(), None);
+
+    for frame in [Some(1), Some(2), Some(3), None] {
+        e.set_reading_frame(frame);
+        assert_eq!(e.get_reading_frame(), frame);
+    }
+}
+
+#[test]
+fn setting_reading_frame_clears_translation_caches_only_when_changed() {
+    let mut e = MsaEngine::new();
+    e.set_reading_frame(Some(1));
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+
+    e.set_reading_frame(Some(1));
+    assert_eq!(e.aminoacid_sequences, [b"MA".to_vec()]);
+    assert_eq!(e.codon_overlay, [b"MMMAAA".to_vec()]);
+
+    e.set_reading_frame(Some(2));
+    assert_eq!(e.get_reading_frame(), Some(2));
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+    e.set_reading_frame(None);
+    assert_eq!(e.get_reading_frame(), None);
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+}
+
+#[test]
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
     let frame_1 = MsaEngine::translate_amino_acids(1, &sequences);

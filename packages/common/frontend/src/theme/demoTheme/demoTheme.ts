@@ -12,14 +12,6 @@ export const createDemoThemeOptions = (paletteMode: PaletteMode): ThemeOptions =
   const FONT_SIZE = 16;
 
   const MuiCssBaselineStyleOverrides = `
-    /**
-    *:focus-visible, .Mui-focusVisible {
-      outline: 2px dotted #000 !important;
-      outline-offset: 0 !important;
-      box-shadow: 0 0 0 2px #fff !important;
-    }
-      **/
-
     html, body {
       font-size: ${FONT_SIZE}px;
       height: 100%;

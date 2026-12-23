@@ -64,7 +64,6 @@ import { SequenceActionsBar } from '../SequenceActionsBar';
 import { SequenceEditorStatusBar } from './SequenceEditorStatusBar';
 import type { SequenceEditorGotoPositionDialogRefMethods } from './SequenceEditorGotoPositionDialog';
 import { SequenceEditorGotoPositionDialog } from './SequenceEditorGotoPositionDialog';
-import { ReadingMode } from '@rivm-loculus-tools/sequence-editor-wasm';
 
 export const SequenceEditor = () => {
   const config = useConfig<SequenceEditorConfig>();
@@ -213,6 +212,17 @@ export const SequenceEditor = () => {
     return null;
   };
 
+  const onBeforeReadingViewChange = useCallback(() => {
+    if (!SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selectionSubject.data)) {
+      return;
+    }
+
+    selectionSubject.next(null);
+    selectionAnchorRef.current = null;
+    initialSelectionRef.current = null;
+    selectionDragRef.current = null;
+  }, [selectionSubject]);
+
   useEffect(() => {
     const removers = [
       metaSubject.subscribe(data => {
@@ -354,11 +364,14 @@ export const SequenceEditor = () => {
               startRow: visibleGridRangeWithArguments.visibleGridRange.cache.startRow,
             };
             const { readingFrame, readingMode } = sequenceEditorStore.getState();
+            const viewportReadingFrame = readingMode !== READING_MODE.NUCLEOTIDE
+              ? readingFrame
+              : undefined;
             const viewportCommand = readingMode === READING_MODE.AMINO_ACIDS_CONDENSED
               ? editorService.translate(bounds, readingFrame, abortController.signal)
               : editorService.viewport(
                 bounds,
-                readingMode !== READING_MODE.NUCLEOTIDE ? readingFrame : undefined,
+                viewportReadingFrame,
                 abortController.signal,
               );
             const viewportResult = await viewportCommand;
@@ -590,6 +603,7 @@ export const SequenceEditor = () => {
 
     const removers = [
       register(KEYBOARD_SHORTCUTS.copySelection),
+      register(KEYBOARD_SHORTCUTS.deselect),
 
       // Expand selection with shift + arrow keys
       register(KEYBOARD_SHORTCUTS.expandSelectionLeft),
@@ -895,7 +909,7 @@ export const SequenceEditor = () => {
         searchAbortController?.abort();
         const abortController = new AbortController();
         searchAbortController = abortController;
-        const { readingMode, readingFrame } = sequenceEditorStore.getState();
+        const { readingFrame, readingMode } = sequenceEditorStore.getState();
         const searchCommand = editorService.search(searchQuery, readingMode, readingFrame, abortController.signal);
         try {
           const result = await searchCommand;
@@ -1359,13 +1373,16 @@ export const SequenceEditor = () => {
           position: 'relative',
         }}
       >
-        <SequenceActionsBar />
+        <SequenceActionsBar onBeforeReadingViewChange={onBeforeReadingViewChange} />
         <SequenceEditorSearchBar />
       </Box>
       <Box
         onMouseUp={onContainerMouseUp}
         ref={containerRef}
         sx={{
+          '&:focus-visible': {
+            outline: 'none',
+          },
           height: `calc(100% - ${theme.spacing(3)})`,
           marginBottom: theme.spacing(3),
           position: 'relative',

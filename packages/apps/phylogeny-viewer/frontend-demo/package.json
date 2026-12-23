@@ -39,8 +39,8 @@
     "zustand": "5.1.0"
   },
   "devDependencies": {
-    "@gen-epix/tools-lib": "0.6.0",
     "@gen-epix/eslint-config": "0.10.0",
+    "@gen-epix/tools-lib": "0.6.0",
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",

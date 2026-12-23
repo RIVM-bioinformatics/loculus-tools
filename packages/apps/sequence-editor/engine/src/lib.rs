@@ -369,6 +369,8 @@ pub struct MsaEngine {
     nucleotide_sequences: Vec<Vec<u8>>,
     aminoacid_sequences: Vec<Vec<u8>>,
     codon_overlay: Vec<Vec<u8>>,
+    include_codon_map: bool,
+    include_translation_map: bool,
     reading_frame: Option<u8>,
     names: Vec<String>,
     alignment_width: usize,
@@ -490,6 +492,8 @@ impl MsaEngine {
             aminoacid_sequences: Vec::new(),
             reading_frame: None,
             codon_overlay: Vec::new(),
+            include_codon_map: false,
+            include_translation_map: false,
             names: Vec::new(),
             alignment_width: 0,
             // Pre-allocate for a typical screen-sized viewport (rows * cols).
@@ -521,6 +525,38 @@ impl MsaEngine {
     /// Get the current revision number of the engine.
     pub fn get_revision(&self) -> usize {
         self.revision
+    }
+
+    /// Whether callers requested the codon translation map for rendering.
+    pub fn get_include_codon_map(&self) -> bool {
+        self.include_codon_map
+    }
+
+    /// Enable or disable returning the codon translation map to the frontend.
+    pub fn set_include_codon_map(&mut self, include: bool) {
+        self.include_codon_map = include;
+    }
+
+    pub fn get_reading_frame(&self) -> Option<u8> {
+        self.reading_frame
+    }
+
+    pub fn set_reading_frame(&mut self, reading_frame: Option<u8>) {
+        if self.reading_frame != reading_frame {
+            self.aminoacid_sequences.clear();
+            self.codon_overlay.clear();
+            self.reading_frame = reading_frame;
+        }
+    }
+
+    /// Whether callers requested the translation map for rendering.
+    pub fn get_include_translation_map(&self) -> bool {
+        self.include_translation_map
+    }
+
+    /// Enable or disable returning the translation map to the frontend.
+    pub fn set_include_translation_map(&mut self, include: bool) {
+        self.include_translation_map = include;
     }
 
     /// Estimated total heap size (in bytes) of the undo and redo stacks.
@@ -707,12 +743,11 @@ impl MsaEngine {
                 let prefix_length = usize::from(reading_frame - 1).min(nucleotide_seq.len());
                 overlay.resize(prefix_length, b'X');
 
-                let mut amino_index = usize::from(prefix_length > 0);
-
-                for codon in nucleotide_seq[prefix_length..].chunks(3) {
+                for (amino_index, codon) in (usize::from(prefix_length > 0)..)
+                    .zip(nucleotide_seq[prefix_length..].chunks(3))
+                {
                     let amino = amino_seq[amino_index];
-                    overlay.extend(std::iter::repeat(amino).take(codon.len()));
-                    amino_index += 1;
+                    overlay.extend(std::iter::repeat_n(amino, codon.len()));
                 }
 
                 overlay.resize(alignment_width, b' ');
@@ -728,6 +763,10 @@ impl MsaEngine {
     ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
         self.ensure_amino_acid_cache(reading_frame)
             .map_err(JsValue::from)?;
+
+        if !self.include_codon_map || self.nucleotide_sequences.is_empty() {
+            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+        }
 
         if self.codon_overlay.is_empty() {
             self.codon_overlay = Self::create_codon_overlay(
@@ -804,6 +843,22 @@ impl MsaEngine {
     ) -> Result<js_sys::Uint8Array, JsValue> {
         self.ensure_amino_acid_cache(reading_frame)
             .map_err(JsValue::from)?;
+
+        Ok(js_sys::Uint8Array::from(
+            self.aminoacid_sequences.concat().as_slice(),
+        ))
+    }
+
+    #[wasm_bindgen]
+    pub fn translate(
+        &mut self,
+        reading_frame: u8,
+    ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
+        self.ensure_amino_acid_cache(reading_frame)
+            .map_err(JsValue::from)?;
+        if !self.include_translation_map || self.nucleotide_sequences.is_empty() {
+            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+        }
 
         Ok(js_sys::Uint8Array::from(
             self.aminoacid_sequences.concat().as_slice(),

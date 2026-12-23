@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.14.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/common-frontend-v0.13.0...common-frontend-v0.14.0) (2026-12-22)
+
+
+### Features
+
+* condensed amino acids view ([#103](https://github.com/RIVM-bioinformatics/loculus-tools/issues/103)) ([cfc4d82](https://github.com/RIVM-bioinformatics/loculus-tools/commit/cfc4d8213502660dcb58bb09494a3aa4bd6414ce))
+* **frontend:** propagater ([#104](https://github.com/RIVM-bioinformatics/loculus-tools/issues/104)) ([b02dae4](https://github.com/RIVM-bioinformatics/loculus-tools/commit/b02dae4b40db60abcb4b8534f3bcd646a6bfe00e))
+* **frontend:** update dependencies to latest ([b70a863](https://github.com/RIVM-bioinformatics/loculus-tools/commit/b70a86326d9f3ab803d4189b4fb96461f640a18a))
+* **phylo:** add collapse tree functionality ([1f24c7d](https://github.com/RIVM-bioinformatics/loculus-tools/commit/1f24c7d4b787088f057641e813fe638676443e91))
+* **seqeditor:** implement difference viewer ([53a285b](https://github.com/RIVM-bioinformatics/loculus-tools/commit/53a285b60432306c45c6deda49a52c9404abf23f))
+
+
+### Bug Fixes
+
+* fix frontend null checks ([0adc566](https://github.com/RIVM-bioinformatics/loculus-tools/commit/0adc566858b42f8102bf43cd2a68181f0d922ae4))
+* **frontend:** hardening ([558021a](https://github.com/RIVM-bioinformatics/loculus-tools/commit/558021ab525c1c772ebce0fb37cc05a6833f374a))
+
 ## [0.13.0](https://github.com/RIVM-bioinformatics/loculus-tools/compare/common-frontend-v0.12.0...common-frontend-v0.13.0) (2026-12-01)
 
 

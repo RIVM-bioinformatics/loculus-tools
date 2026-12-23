@@ -1,0 +1,127 @@
+{
+  "name": "@rivm-loculus-tools/propagator",
+  "version": "0.2.1",
+  "license": "EUPL-1.2",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/RIVM-bioinformatics/loculus-tools"
+  },
+  "type": "module",
+  "scripts": {
+    "validate": "pnpm run lint && pnpm run check-types",
+    "lint": "eslint ./src ./vite.config.ts --report-unused-disable-directives --max-warnings 0",
+    "lint-fix": "eslint ./src ./vite.config.ts --report-unused-disable-directives --max-warnings 0 --fix",
+    "update-exports": "node scripts/update-exports.js",
+    "check-types": "tsc --noEmit",
+    "test-run": "vitest run",
+    "build": "vite build"
+  },
+  "peerDependencies": {
+    "@emotion/cache": "*",
+    "@emotion/react": "*",
+    "@emotion/styled": "*",
+    "@gen-epix/ui-core": "*",
+    "@gen-epix/ui-core-components": "*",
+    "@gen-epix/ui-core-form": "*",
+    "@mui/icons-material": "*",
+    "@mui/material": "*",
+    "@mui/styled-engine": "*",
+    "@mui/system": "*",
+    "@mui/utils": "*",
+    "@mui/x-date-pickers": "*",
+    "@rivm-loculus-tools/common-frontend": "*",
+    "i18next": "*",
+    "react": "*",
+    "react-dom": "*",
+    "react-error-boundary": "*",
+    "react-hook-form": "*",
+    "react-i18next": "*",
+    "reflect-metadata": "*",
+    "tsyringe": "*"
+  },
+  "devDependencies": {
+    "@emotion/cache": "11.14.0",
+    "@emotion/react": "11.14.0",
+    "@emotion/styled": "11.14.1",
+    "@gen-epix/eslint-config": "0.10.0",
+    "@gen-epix/ui-core": "3.14.1",
+    "@gen-epix/ui-core-components": "4.11.0",
+    "@gen-epix/ui-core-form": "4.10.0",
+    "@mui/icons-material": "9.6.0",
+    "@mui/material": "9.6.0",
+    "@mui/styled-engine": "9.6.0",
+    "@mui/system": "9.6.0",
+    "@mui/utils": "9.6.0",
+    "@mui/x-date-pickers": "9.6.0",
+    "@rivm-loculus-tools/common-frontend": "workspace:^",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.16.0",
+    "i18next": "27.2.11",
+    "jsdom": "^31.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-error-boundary": "6.1.7",
+    "react-hook-form": "7.93.0",
+    "react-i18next": "18.0.3",
+    "reflect-metadata": "0.2.2",
+    "tsyringe": "4.10.0",
+    "typescript": "6.0.3",
+    "vite": "8.4.2",
+    "vite-plugin-dts": "5.1.2",
+    "vitest": "5.1.2"
+  },
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    "./components/app/PropagatorApp": {
+      "types": "./src/components/app/PropagatorApp/index.ts",
+      "import": "./src/components/app/PropagatorApp/index.ts"
+    },
+    "./components/ui/Propagator": {
+      "types": "./src/components/ui/Propagator/index.ts",
+      "import": "./src/components/ui/Propagator/index.ts"
+    },
+    "./components/ui/PropagatorPageHeader": {
+      "types": "./src/components/ui/PropagatorPageHeader/index.ts",
+      "import": "./src/components/ui/PropagatorPageHeader/index.ts"
+    },
+    "./pages/PropagatorMainPage": {
+      "types": "./src/pages/PropagatorMainPage/index.ts",
+      "import": "./src/pages/PropagatorMainPage/index.ts"
+    },
+    "./utils/PropagatorStandardConfigUtil": {
+      "types": "./src/utils/PropagatorStandardConfigUtil/index.ts",
+      "import": "./src/utils/PropagatorStandardConfigUtil/index.ts"
+    }
+  },
+  "publishConfig": {
+    "exports": {
+      "./components/app/PropagatorApp": {
+        "types": "./dist/components/app/PropagatorApp/index.d.ts",
+        "import": "./dist/components/app/PropagatorApp/index.js"
+      },
+      "./components/ui/Propagator": {
+        "types": "./dist/components/ui/Propagator/index.d.ts",
+        "import": "./dist/components/ui/Propagator/index.js"
+      },
+      "./components/ui/PropagatorPageHeader": {
+        "types": "./dist/components/ui/PropagatorPageHeader/index.d.ts",
+        "import": "./dist/components/ui/PropagatorPageHeader/index.js"
+      },
+      "./pages/PropagatorMainPage": {
+        "types": "./dist/pages/PropagatorMainPage/index.d.ts",
+        "import": "./dist/pages/PropagatorMainPage/index.js"
+      },
+      "./utils/PropagatorStandardConfigUtil": {
+        "types": "./dist/utils/PropagatorStandardConfigUtil/index.d.ts",
+        "import": "./dist/utils/PropagatorStandardConfigUtil/index.js"
+      }
+    }
+  }
+}

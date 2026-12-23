@@ -18,7 +18,7 @@ const emitDirection = (eventName: 'onExpandSelection' | 'onMoveCells' | 'onMoveR
   container.resolve(SequenceEditorEventBusService).emit(eventName, direction);
 };
 
-const emitVoid = (eventName: 'onCopySelection' | 'onDeleteBackward' | 'onDeleteRows' | 'onGotoPosition' | 'onInsert' | 'onPasteFasta' | 'onRedo' | 'onScrollPageDown' | 'onScrollPageUp' | 'onScrollToLineEnd' | 'onScrollToLineStart' | 'onUndo'): KeyboardShortcutConfig['callback'] => (event) => {
+const emitVoid = (eventName: 'onCopySelection' | 'onDeleteBackward' | 'onDeleteRows' | 'onDeselect' | 'onGotoPosition' | 'onInsert' | 'onPasteFasta' | 'onRedo' | 'onScrollPageDown' | 'onScrollPageUp' | 'onScrollToLineEnd' | 'onScrollToLineStart' | 'onUndo'): KeyboardShortcutConfig['callback'] => (event) => {
   event.preventDefault();
   container.resolve(SequenceEditorEventBusService).emit(eventName);
 };
@@ -69,6 +69,11 @@ export const KEYBOARD_SHORTCUTS: { [key: string]: KeyboardShortcut } = {
     callback: emitMutateSelection('-'),
     description: 'Delete selection',
     shortcut: { code: 'Delete' },
+  },
+  deselect: {
+    callback: emitVoid('onDeselect'),
+    description: 'Deselect',
+    shortcut: { code: 'Escape' },
   },
   expandSelectionDown: {
     callback: emitDirection('onExpandSelection', EDITOR_DIRECTION.DOWN),

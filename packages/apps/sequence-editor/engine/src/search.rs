@@ -64,7 +64,6 @@ impl SearchResult {
 fn is_valid_query(query: &str, validation_fn: fn(u8) -> bool) -> bool {
     query
         .bytes()
-        .into_iter()
         .map(|byte| byte.to_ascii_uppercase())
         .all(|b| validation_fn(b) || is_gap(b))
 }
@@ -75,14 +74,9 @@ fn is_valid_record_name_query(query: &str) -> bool {
     query.chars().all(|c| c != '\n' && c != '\r' && c != '\0')
 }
 
-fn sliding_window_search(
-    matrix: &[Vec<u8>],
-    query: &str,
-    matrix_type: MatrixType,
-    max_search_results: usize,
-) -> SearchResult {
+fn sliding_window_search(matrix: &[Vec<u8>], query: &str, matrix_type: MatrixType) -> SearchResult {
     // I know the query is already validated and non-empty, but just to make sure
-    if query.is_empty() || max_search_results == 0 {
+    if query.is_empty() {
         return SearchResult::empty(query);
     }
     let query_bytes = query.as_bytes();
@@ -97,7 +91,7 @@ fn sliding_window_search(
             if !window.eq_ignore_ascii_case(query_bytes) {
                 continue;
             }
-            if positions.len() >= max_search_results {
+            if positions.len() >= MAX_SEARCH_RESULTS {
                 truncated = true;
                 break 'rows;
             }
@@ -118,6 +112,9 @@ fn sliding_window_search(
 
 impl MsaEngine {
     fn search_record_names(&self, query: &str) -> SearchResult {
+        if query.is_empty() || !is_valid_record_name_query(query) {
+            return SearchResult::empty(query);
+        }
         let query_uppercase = query.to_lowercase();
         let mut positions = Vec::new();
         let mut truncated = false;
@@ -160,7 +157,6 @@ impl MsaEngine {
                             &self.nucleotide_sequences,
                             query,
                             MatrixType::Nucleotide,
-                            MAX_SEARCH_RESULTS,
                         ),
                         MAX_SEARCH_RESULTS,
                     );
@@ -174,7 +170,6 @@ impl MsaEngine {
                             &self.aminoacid_sequences,
                             query,
                             MatrixType::AminoAcid,
-                            MAX_SEARCH_RESULTS,
                         ),
                         MAX_SEARCH_RESULTS,
                     );
@@ -188,6 +183,25 @@ impl MsaEngine {
             result.append(record_name_result, MAX_SEARCH_RESULTS);
         }
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+impl MsaEngine {
+    fn search_nucleotide(&self, query: &str) -> SearchResult {
+        if self.nucleotide_sequences.is_empty() || !is_valid_query(query, is_iupac) {
+            return SearchResult::empty(query);
+        }
+        sliding_window_search(&self.nucleotide_sequences, query, MatrixType::Nucleotide)
+    }
+
+    fn search_all(&self, query: &str, check_record_names: bool) -> SearchResult {
+        let mut result = self.search_nucleotide(query);
+        if check_record_names && is_valid_record_name_query(query) {
+            result.append(self.search_record_names(query), MAX_SEARCH_RESULTS);
+        }
+        result.num_matches = result.positions.len();
+        result
     }
 }
 
@@ -209,8 +223,8 @@ impl MsaEngine {
         );
 
         if query.is_empty() {
-            return Ok(serde_wasm_bindgen::to_value(&SearchResult::empty(&query))
-                .map_err(|e| JsValue::from_str(&e.to_string()))?);
+            return serde_wasm_bindgen::to_value(&SearchResult::empty(&query))
+                .map_err(|e| JsValue::from_str(&e.to_string()));
         }
         if !(1..=3).contains(&reading_frame) {
             return Err(JsValue::from_str("Reading frame must be 1, 2, or 3"));

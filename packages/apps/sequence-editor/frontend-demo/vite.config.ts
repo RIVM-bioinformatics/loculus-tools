@@ -107,7 +107,6 @@ export default defineConfig({
         inline: ['@mui/material', 'react-transition-group'],
       },
     },
-    setupFiles: ['./src/test/setup.ts'],
     testTimeout: 5000,
   },
 });

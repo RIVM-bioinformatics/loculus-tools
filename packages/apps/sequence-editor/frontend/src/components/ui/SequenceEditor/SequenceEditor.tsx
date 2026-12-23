@@ -64,6 +64,7 @@ import { SequenceActionsBar } from '../SequenceActionsBar';
 import { SequenceEditorStatusBar } from './SequenceEditorStatusBar';
 import type { SequenceEditorGotoPositionDialogRefMethods } from './SequenceEditorGotoPositionDialog';
 import { SequenceEditorGotoPositionDialog } from './SequenceEditorGotoPositionDialog';
+import { ReadingMode } from '@rivm-loculus-tools/sequence-editor-wasm';
 
 export const SequenceEditor = () => {
   const config = useConfig<SequenceEditorConfig>();
@@ -894,7 +895,8 @@ export const SequenceEditor = () => {
         searchAbortController?.abort();
         const abortController = new AbortController();
         searchAbortController = abortController;
-        const searchCommand = editorService.search(searchQuery, true, abortController.signal);
+        const { readingMode, readingFrame } = sequenceEditorStore.getState();
+        const searchCommand = editorService.search(searchQuery, readingMode, readingFrame, abortController.signal);
         try {
           const result = await searchCommand;
           if (!searchCommand.abortSignal?.aborted) {

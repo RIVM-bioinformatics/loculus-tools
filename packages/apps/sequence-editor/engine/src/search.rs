@@ -1,5 +1,5 @@
-use crate::MsaEngine;
 use crate::alphabets::{is_amino, is_gap, is_iupac};
+use crate::{MsaEngine, StructuredEngineError};
 use serde::Serialize;
 use wasm_bindgen::prelude::*;
 
@@ -9,22 +9,27 @@ mod tests;
 
 const MAX_SEARCH_RESULTS: usize = 10_000;
 
-/// A single coordinate returned by the search engine.
-#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-pub struct Match {
-    /// Row (sequence) index of the match.
-    pub row: usize,
-    /// Column index where the match starts within the row.
-    pub col: usize,
-    pub matrix_type: MatrixType,
-}
-
-#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum MatrixType {
     Nucleotide,
     AminoAcid,
     RecordName,
+}
+
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadingMode {
+    Nucleotides,
+    NucleotidesPlusAminoacids,
+    AminoAcid,
+    AminoAcidsCondensed,
+}
+
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct Match {
+    pub row: usize,
+    pub col: usize,
+    pub matrix_type: MatrixType,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -32,12 +37,11 @@ struct SearchResult {
     pub query: String,
     pub num_matches: usize,
     pub truncated: bool,
-    /// Positions of all matches found in the matrix.
     pub positions: Vec<Match>,
 }
 
 impl SearchResult {
-    pub fn empty(query: &str) -> Self {
+    fn empty(query: &str) -> Self {
         SearchResult {
             query: query.to_string(),
             num_matches: 0,
@@ -45,161 +49,176 @@ impl SearchResult {
             positions: Vec::new(),
         }
     }
+    fn append(&mut self, other: SearchResult, max_search_results: usize) {
+        self.truncated |= other.truncated;
+        let remaining = max_search_results.saturating_sub(self.positions.len());
+        if other.positions.len() > remaining {
+            self.truncated = true;
+        }
+        let take = other.positions.len().min(remaining);
+        self.positions
+            .extend(other.positions.into_iter().take(take));
+    }
 }
 
-fn is_valid_nucleotide_query(query: &str) -> bool {
-    if query.is_empty() {
-        return false;
-    }
-    for b in query.bytes().map(|byte| byte.to_ascii_uppercase()) {
-        if !is_iupac(b) && !is_gap(b) {
-            return false;
-        }
-    }
-    true
+fn is_valid_query(query: &str, validation_fn: fn(u8) -> bool) -> bool {
+    query
+        .bytes()
+        .into_iter()
+        .map(|byte| byte.to_ascii_uppercase())
+        .all(|b| validation_fn(b) || is_gap(b))
 }
-fn is_valid_amino_acid_query(query: &str) -> bool {
-    if query.is_empty() {
-        return false;
-    }
-    for b in query.bytes().map(|byte| byte.to_ascii_uppercase()) {
-        if !is_amino(b) && !is_gap(b) {
-            return false;
-        }
-    }
-    true
-}
+
 fn is_valid_record_name_query(query: &str) -> bool {
-    if query.is_empty() {
-        return false;
-    }
     // Record names can contain arbitrary UTF-8 characters (e.g. internationalized headers).
     // Disallow newlines and null bytes which cannot appear in FASTA headers.
-    !query.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
+    query.chars().all(|c| c != '\n' && c != '\r' && c != '\0')
 }
 
-fn naive_search(matrix: &[Vec<u8>], query: &str, matrix_type: MatrixType) -> SearchResult {
-    if query.is_empty() {
+fn sliding_window_search(
+    matrix: &[Vec<u8>],
+    query: &str,
+    matrix_type: MatrixType,
+    max_search_results: usize,
+) -> SearchResult {
+    // I know the query is already validated and non-empty, but just to make sure
+    if query.is_empty() || max_search_results == 0 {
         return SearchResult::empty(query);
     }
     let query_bytes = query.as_bytes();
-    let mut result = Vec::new();
+    let mut positions = Vec::new();
     let mut truncated = false;
 
-    for (row_idx, seq) in matrix.iter().enumerate() {
-        let mut col_idx = 0;
-
-        while col_idx + query_bytes.len() <= seq.len() {
-            if seq[col_idx..col_idx + query_bytes.len()].eq_ignore_ascii_case(query_bytes) {
-                if result.len() == MAX_SEARCH_RESULTS {
-                    truncated = true;
-                    break;
-                }
-                result.push(Match {
-                    row: row_idx,
-                    col: col_idx,
-                    matrix_type,
-                });
-            }
-            col_idx += 1;
+    'rows: for (row, sequence) in matrix.iter().enumerate() {
+        if sequence.len() < query_bytes.len() {
+            continue 'rows;
         }
-        if truncated {
-            break;
+        for (column, window) in sequence.windows(query_bytes.len()).enumerate() {
+            if !window.eq_ignore_ascii_case(query_bytes) {
+                continue;
+            }
+            if positions.len() >= max_search_results {
+                truncated = true;
+                break 'rows;
+            }
+            positions.push(Match {
+                row,
+                col: column,
+                matrix_type,
+            });
         }
     }
     SearchResult {
         query: query.to_string(),
-        num_matches: result.len(),
+        num_matches: positions.len(),
         truncated,
-        positions: result,
+        positions,
     }
 }
 
 impl MsaEngine {
-    fn search_nucleotide(&self, query: &str) -> SearchResult {
-        if self.nucleotide_sequences.is_empty() || !is_valid_nucleotide_query(query) {
-            SearchResult::empty(query)
-        } else {
-            naive_search(&self.nucleotide_sequences, query, MatrixType::Nucleotide)
-        }
-    }
-
-    fn search_amino_acid(&self, query: &str) -> SearchResult {
-        if self.aminoacid_sequences.is_empty() || !is_valid_amino_acid_query(query) {
-            return SearchResult::empty(query);
-        }
-        naive_search(&self.aminoacid_sequences, query, MatrixType::AminoAcid)
-    }
-
     fn search_record_names(&self, query: &str) -> SearchResult {
-        if self.names.is_empty() || !is_valid_record_name_query(query) {
-            SearchResult::empty(query)
-        } else {
-            let query_uppercase = query.to_uppercase();
-            let mut positions = Vec::new();
-            let mut truncated = false;
-            for (row, name) in self.names.iter().enumerate() {
-                if name.to_uppercase().contains(&query_uppercase) {
-                    if positions.len() == MAX_SEARCH_RESULTS {
-                        truncated = true;
-                        break;
-                    }
-                    positions.push(Match {
-                        row,
-                        col: 0,
-                        matrix_type: MatrixType::RecordName,
-                    });
-                }
+        let query_uppercase = query.to_lowercase();
+        let mut positions = Vec::new();
+        let mut truncated = false;
+
+        for (row, name) in self.names.iter().enumerate() {
+            if !name.to_lowercase().contains(&query_uppercase) {
+                continue;
             }
-            SearchResult {
-                query: query.to_string(),
-                num_matches: positions.len(),
-                truncated,
-                positions,
+
+            if positions.len() >= MAX_SEARCH_RESULTS {
+                truncated = true;
+                break;
             }
+            positions.push(Match {
+                row,
+                col: 0,
+                matrix_type: MatrixType::RecordName,
+            });
         }
-    }
-
-    fn search_all(&self, query: &str, check_record_names: bool) -> SearchResult {
-        let nucleotide_result = self.search_nucleotide(query);
-        let amino_acid_result = self.search_amino_acid(query);
-        let record_names_result = if check_record_names {
-            self.search_record_names(query)
-        } else {
-            SearchResult::empty(query)
-        };
-
-        let mut truncated = nucleotide_result.truncated
-            || amino_acid_result.truncated
-            || record_names_result.truncated;
-        let mut all_positions = nucleotide_result.positions;
-        all_positions.extend(amino_acid_result.positions);
-        all_positions.extend(record_names_result.positions);
-        if all_positions.len() > MAX_SEARCH_RESULTS {
-            all_positions.truncate(MAX_SEARCH_RESULTS);
-            truncated = true;
-        }
-
         SearchResult {
             query: query.to_string(),
-            num_matches: all_positions.len(),
+            num_matches: positions.len(),
             truncated,
-            positions: all_positions,
+            positions,
         }
+    }
+
+    fn orchestrate_search(
+        &mut self,
+        query: &str,
+        reading_mode: ReadingMode,
+        reading_frame: u8,
+    ) -> Result<SearchResult, StructuredEngineError> {
+        let mut result = SearchResult::empty(query);
+        match reading_mode {
+            ReadingMode::Nucleotides | ReadingMode::NucleotidesPlusAminoacids => {
+                if is_valid_query(query, is_iupac) {
+                    result.append(
+                        sliding_window_search(
+                            &self.nucleotide_sequences,
+                            query,
+                            MatrixType::Nucleotide,
+                            MAX_SEARCH_RESULTS,
+                        ),
+                        MAX_SEARCH_RESULTS,
+                    );
+                }
+            }
+            ReadingMode::AminoAcid | ReadingMode::AminoAcidsCondensed => {
+                if is_valid_query(query, is_amino) {
+                    self.ensure_amino_acid_cache(reading_frame)?;
+                    result.append(
+                        sliding_window_search(
+                            &self.aminoacid_sequences,
+                            query,
+                            MatrixType::AminoAcid,
+                            MAX_SEARCH_RESULTS,
+                        ),
+                        MAX_SEARCH_RESULTS,
+                    );
+                }
+            }
+        }
+
+        // then validate and search based on the reading mode
+        if is_valid_record_name_query(query) {
+            let record_name_result = self.search_record_names(query);
+            result.append(record_name_result, MAX_SEARCH_RESULTS);
+        }
+        Ok(result)
     }
 }
 
 /// Keep JS search function separate from Rust search logic
 #[wasm_bindgen]
 impl MsaEngine {
-    pub fn search(&self, query: String, check_record_names: bool) -> Result<JsValue, JsValue> {
+    /// Logs info, validates request, activates orchestration
+    pub fn search(
+        &mut self,
+        query: String,
+        reading_mode: ReadingMode,
+        reading_frame: u8,
+    ) -> Result<JsValue, JsValue> {
         console_log!(
-            "Starting search with query: {}\nRecord names check: {}",
+            "Starting search with query: {}\nReading mode: {:?}\nReading frame: {:?}",
             query,
-            check_record_names
+            reading_mode,
+            reading_frame
         );
 
-        let combined_result = self.search_all(&query, check_record_names);
+        if query.is_empty() {
+            return Ok(serde_wasm_bindgen::to_value(&SearchResult::empty(&query))
+                .map_err(|e| JsValue::from_str(&e.to_string()))?);
+        }
+        if !(1..=3).contains(&reading_frame) {
+            return Err(JsValue::from_str("Reading frame must be 1, 2, or 3"));
+        }
+
+        let combined_result = self
+            .orchestrate_search(&query, reading_mode, reading_frame)
+            .map_err(JsValue::from)?;
 
         console_log!("Number of matches: {}", combined_result.num_matches);
 

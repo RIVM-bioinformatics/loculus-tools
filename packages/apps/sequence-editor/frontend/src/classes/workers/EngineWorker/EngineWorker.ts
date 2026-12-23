@@ -1,8 +1,12 @@
 /// <reference lib="webworker" />
 import { expose } from 'comlink';
 import type { MoveDirection } from '@rivm-loculus-tools/sequence-editor-wasm';
-import init, { MsaEngine } from '@rivm-loculus-tools/sequence-editor-wasm';
+import init, {
+  MsaEngine,
+  ReadingMode as WasmReadingMode,
+} from '@rivm-loculus-tools/sequence-editor-wasm';
 
+import { READING_MODE } from '../../../models/editor.models';
 import type {
   EngineMeta,
   EngineSearchResult,
@@ -11,6 +15,22 @@ import type {
   MoveRowsOptions,
   ViewportBounds,
 } from '../../../models/editor.models';
+
+const toWasmReadingMode = (readingMode: READING_MODE): WasmReadingMode => {
+  switch (readingMode) {
+    case READING_MODE.NUCLEOTIDE:
+      return WasmReadingMode.Nucleotides;
+    case READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS:
+      return WasmReadingMode.NucleotidesPlusAminoacids;
+    case READING_MODE.AMINO_ACIDS:
+      return WasmReadingMode.AminoAcid;
+    case READING_MODE.AMINO_ACIDS_CONDENSED:
+      return WasmReadingMode.AminoAcidsCondensed;
+    default:
+      const exhaustiveCheck: never = readingMode;
+      throw new Error(`Unsupported reading mode: ${String(exhaustiveCheck)}`);
+  }
+};
 
 const codonOverlay = (engine: MsaEngine, readingFrame: number): Uint8Array => {
   if (!Number.isInteger(readingFrame) || readingFrame < 1 || readingFrame > 3) {
@@ -221,9 +241,9 @@ export class EngineWorker implements EngineWorkerApi {
     engine.reset();
   }
 
-  public async search(query: string, checkRecordNames: boolean): Promise<EngineSearchResult> {
+  public async search(query: string, readingMode: READING_MODE, readingFrame: number): Promise<EngineSearchResult> {
     const engine = await this.requireEngine();
-    return engine.search(query, checkRecordNames) as EngineSearchResult;
+    return engine.search(query, toWasmReadingMode(readingMode), readingFrame) as EngineSearchResult;
   }
 
   public async translate(bounds: ViewportBounds, readingFrame: number): Promise<EngineViewportResult> {

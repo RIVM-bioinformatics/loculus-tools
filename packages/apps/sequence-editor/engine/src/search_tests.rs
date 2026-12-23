@@ -32,7 +32,7 @@ fn naive_search_finds_matches_in_every_row() {
     let matrix = make_matrix();
     let query = "ACGTA";
 
-    let result = naive_search(&matrix, query, MatrixType::Nucleotide);
+    let result = sliding_window_search(&matrix, query, MatrixType::Nucleotide);
 
     assert_eq!(result.query, query);
     assert_eq!(result.num_matches, 2);
@@ -46,7 +46,7 @@ fn naive_search_case_insensitive_matching() {
     let matrix = vec![b"ACGTacgt".to_vec(), b"acgtACGT".to_vec()];
 
     for query in &["acgta", "ACGTA", "AcGtA"] {
-        let result = naive_search(&matrix, query, MatrixType::Nucleotide);
+        let result = sliding_window_search(&matrix, query, MatrixType::Nucleotide);
         assert_eq!(result.num_matches, 2);
         assert_eq!(result.positions.len(), 2);
         assert_eq!(result.positions[0].row, 0);
@@ -57,7 +57,7 @@ fn naive_search_case_insensitive_matching() {
 #[test]
 fn naive_search_empty_query_returns_empty() {
     let matrix = make_matrix();
-    let result = naive_search(&matrix, "", MatrixType::Nucleotide);
+    let result = sliding_window_search(&matrix, "", MatrixType::Nucleotide);
 
     assert_eq!(result.num_matches, 0);
     assert!(!result.truncated);
@@ -67,7 +67,8 @@ fn naive_search_empty_query_returns_empty() {
 #[test]
 fn naive_search_reports_no_matches_for_missing_query() {
     let matrix = make_matrix();
-    let result = naive_search(&matrix, "this-query-does-not-exist", MatrixType::Nucleotide);
+    let result =
+        sliding_window_search(&matrix, "this-query-does-not-exist", MatrixType::Nucleotide);
 
     assert_eq!(result.num_matches, 0);
     assert!(result.positions.is_empty());
@@ -280,7 +281,7 @@ fn nucleotide_search_accepts_lowercase_queries() {
 fn search_limits_high_frequency_matches() {
     let matrix = vec![vec![b'A'; MAX_SEARCH_RESULTS + 1]];
 
-    let naive_result = naive_search(&matrix, "A", MatrixType::Nucleotide);
+    let naive_result = sliding_window_search(&matrix, "A", MatrixType::Nucleotide);
     assert_eq!(naive_result.num_matches, MAX_SEARCH_RESULTS);
     assert!(naive_result.truncated);
     assert_eq!(naive_result.positions.len(), MAX_SEARCH_RESULTS);
@@ -290,7 +291,7 @@ fn search_limits_high_frequency_matches() {
 fn search_limits_high_frequency_matches_across_multiple_rows() {
     let matrix = vec![vec![b'A'; 6_000], vec![b'A'; 6_000], vec![b'A'; 1_000]];
 
-    let result = naive_search(&matrix, "A", MatrixType::Nucleotide);
+    let result = sliding_window_search(&matrix, "A", MatrixType::Nucleotide);
     assert_eq!(result.num_matches, MAX_SEARCH_RESULTS);
     assert!(result.truncated);
     assert_eq!(result.positions.len(), MAX_SEARCH_RESULTS);

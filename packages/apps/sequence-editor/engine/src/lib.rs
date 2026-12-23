@@ -24,7 +24,7 @@ extern "C" {
 /// console. Use like `console_log!("query={:?} rows={}", query, n);`.
 #[cfg(target_arch = "wasm32")]
 macro_rules! console_log {
-    ($($arg:tt)*) => { log(&format!($($arg)*)) };
+    ($($arg:tt)*) => { $crate::log(&format!($($arg)*)) };
 }
 
 #[cfg(not(target_arch = "wasm32"))]

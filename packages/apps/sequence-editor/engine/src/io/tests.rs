@@ -406,3 +406,15 @@ fn load_fasta_empty_input_is_noop_without_undo() {
     assert_eq!(e.get_sequence_count(), 3);
     assert_eq!(e.undo_depth(), 0);
 }
+
+#[test]
+fn load_fasta_clears_translation_and_codon_overlay_caches_on_fresh_load() {
+    let mut e = MsaEngine::new();
+    e.aminoacid_sequences = vec![b"MA".to_vec()];
+    e.codon_overlay = vec![b"MMMAAA".to_vec()];
+
+    let result = e.load_fasta(">seq1\nATGCAT").unwrap();
+    assert!(result.changed);
+    assert!(e.aminoacid_sequences.is_empty());
+    assert!(e.codon_overlay.is_empty());
+}

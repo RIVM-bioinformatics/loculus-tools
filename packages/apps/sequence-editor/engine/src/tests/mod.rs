@@ -3,3 +3,6 @@
 pub(crate) mod helpers;
 
 mod alphabets;
+mod errors;
+mod data_modification;
+

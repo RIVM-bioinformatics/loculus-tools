@@ -392,7 +392,6 @@ fn load_fasta_updates_alignment_width_to_max_existing_and_batch() {
     assert_eq!(e.get_row_length(0), 12);
     assert_eq!(e.get_row_length(1), 4);
     assert_eq!(e.get_row_length(2), 8);
-
 }
 
 #[test]

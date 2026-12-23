@@ -98,7 +98,11 @@ pub(crate) fn apply_aligned_fasta(
 /// If `names`, `sequences`, and the resulting `alignment_width` are all
 /// byte-for-byte identical to the current matrix state, this is a no-op that
 /// leaves history, `revision`, and `aminoacid_sequences` untouched.
-pub fn replace_matrix_with_undo(engine: &mut MsaEngine, names: Vec<String>, sequences: Vec<Vec<u8>>) {
+pub fn replace_matrix_with_undo(
+    engine: &mut MsaEngine,
+    names: Vec<String>,
+    sequences: Vec<Vec<u8>>,
+) {
     let next_alignment_width = sequences.first().map_or(0, Vec::len);
     if engine.alignment_width == next_alignment_width
         && engine.nucleotide_sequences == sequences

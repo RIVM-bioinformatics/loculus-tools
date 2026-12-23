@@ -1,7 +1,7 @@
 //! Unit tests for MAFFT re-alignment, standalone align_fasta, and apply_aligned_fasta.
 
-use crate::constants::{MAX_ALIGNMENT_SEQUENCES, MAX_ALIGNMENT_TOTAL_RESIDUES};
 use crate::MsaEngine;
+use crate::constants::{MAX_ALIGNMENT_SEQUENCES, MAX_ALIGNMENT_TOTAL_RESIDUES};
 
 #[test]
 fn realign_aligns_unaligned_sequences() {

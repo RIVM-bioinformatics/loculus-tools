@@ -1,6 +1,5 @@
 //! Multiple sequence alignment utilities and operations.
 
-
 mod apply;
 mod commands;
 mod mafft;

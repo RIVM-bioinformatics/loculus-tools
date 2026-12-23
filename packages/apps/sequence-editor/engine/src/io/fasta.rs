@@ -5,7 +5,6 @@ use crate::alphabets::{is_gap, is_iupac};
 use crate::errors::{ErrorContext, InvalidCharacterContext, StructuredEngineError};
 use crate::history::{self, PrependedSequencesRecord, UndoCommand};
 
-
 pub(crate) fn parse_fasta_records(
     fasta_content: &str,
 ) -> Result<(Vec<String>, Vec<Vec<u8>>), StructuredEngineError> {

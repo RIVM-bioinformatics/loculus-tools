@@ -1,11 +1,8 @@
 //! viewport related functionalities for the sequence editor
 
-
 use crate::alphabets;
-use crate::{MsaEngine, StructuredEngineError};
 use crate::constants::MAX_VIEWPORT_BYTES;
-
-
+use crate::{MsaEngine, StructuredEngineError};
 
 /// Return the length of an inclusive range `[start, end]`, or `None` if the
 /// range is invalid or would overflow `usize`.
@@ -79,14 +76,13 @@ pub(crate) fn update_viewport(
         if let Some(seq) = engine.nucleotide_sequences.get(r) {
             let row_start = engine.viewport_buffer.len();
             engine.viewport_buffer.extend_from_slice(&seq[..]);
-            engine.viewport_buffer
+            engine
+                .viewport_buffer
                 .resize(row_start + engine.alignment_width, b' ');
         }
     }
     js_sys::Uint8Array::from(&engine.viewport_buffer[..])
 }
-
-
 
 pub(crate) fn codon_overlay(
     engine: &mut MsaEngine,

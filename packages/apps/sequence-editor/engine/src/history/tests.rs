@@ -344,8 +344,7 @@ fn realign_clears_aminoacid_cache_on_realign_and_undo() {
         .expect("valid FASTA");
 
     // Populate amino acid cache directly
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
     assert!(!e.aminoacid_sequences.is_empty());
 
     e.realign().expect("realign succeeds");
@@ -353,8 +352,7 @@ fn realign_clears_aminoacid_cache_on_realign_and_undo() {
     assert!(e.aminoacid_sequences.is_empty());
 
     // Populate again before undo
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
     assert!(!e.aminoacid_sequences.is_empty());
 
     assert!(e.undo().unwrap().changed);
@@ -362,8 +360,7 @@ fn realign_clears_aminoacid_cache_on_realign_and_undo() {
     assert!(e.aminoacid_sequences.is_empty());
 
     // Populate again before redo
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
     assert!(!e.aminoacid_sequences.is_empty());
 
     assert!(e.redo().unwrap().changed);
@@ -385,8 +382,7 @@ fn realign_and_apply_aligned_fasta_identical_matrix_are_noops() {
 
     let rev_before = e.get_revision();
     let bytes_before = e.get_history_bytes();
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
 
     // Idempotent realign must be a strict no-op.
     e.realign().expect("realign succeeds");
@@ -608,8 +604,7 @@ fn mutate_base_same_base_is_noop_and_preserves_history_and_revision() {
     assert_eq!(e.redo_depth(), 1);
 
     // Populate aminoacid cache after undo().
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
     assert!(!e.aminoacid_sequences.is_empty());
 
     let rev_before = e.get_revision();
@@ -649,8 +644,7 @@ fn insert_at_subset_empty_or_oob_rows_on_non_empty_engine_is_noop() {
     let mut e = engine_with_sample();
     e.mutate_base(&[0], &[0], b'T').expect("mutate ok");
     assert!(e.undo().unwrap().changed);
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
 
     let rev_before = e.get_revision();
     let width_before = e.get_alignment_width();
@@ -675,8 +669,7 @@ fn delete_at_subset_empty_oob_rows_or_oob_col_is_noop() {
     let mut e = engine_with_sample();
     e.mutate_base(&[0], &[0], b'T').expect("mutate ok");
     assert!(e.undo().unwrap().changed);
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
 
     let rev_before = e.get_revision();
     let history_before = e.get_history_bytes();
@@ -708,8 +701,7 @@ fn load_fasta_empty_or_whitespace_preserves_revision_and_caches() {
     let mut e = engine_with_sample();
     e.mutate_base(&[0], &[0], b'T').expect("mutate ok");
     assert!(e.undo().unwrap().changed);
-    e.aminoacid_sequences =
-        crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
+    e.aminoacid_sequences = crate::alphabets::get_amino_acid_sequences(1, &e.nucleotide_sequences);
 
     let rev_before = e.get_revision();
     let result = e.load_fasta("  \n\t\n").expect("empty load ok");

@@ -34,22 +34,21 @@ macro_rules! console_log {
     };
 }
 
-
+mod alignment;
 mod alphabets;
 mod constants;
-mod history;
-mod search;
-mod mutations;
 mod data_modification;
 mod errors;
-mod alignment;
+mod history;
 mod io;
+mod mutations;
+mod search;
 mod viewport;
 
+pub use alignment::run_mafft_alignment;
 pub use data_modification::DataModificationResult;
 pub use errors::{EditError, ErrorContext, InvalidCharacterContext, StructuredEngineError};
 pub use mutations::MoveDirection;
-pub use alignment::run_mafft_alignment;
 pub use search::search;
 
 use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
@@ -243,10 +242,12 @@ impl MsaEngine {
         search::search(self, &query, check_record_names)
     }
 
-
     #[wasm_bindgen]
-    pub fn codon_overlay(&mut self, reading_frame: u8) -> Result<js_sys::Uint8Array, StructuredEngineError> {
-      viewport::codon_overlay(self, reading_frame)
+    pub fn codon_overlay(
+        &mut self,
+        reading_frame: u8,
+    ) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+        viewport::codon_overlay(self, reading_frame)
     }
 
     #[wasm_bindgen]
@@ -413,7 +414,6 @@ impl MsaEngine {
         self.track_modification(|engine| mutations::move_rows_relative(engine, row_indices, delta))
     }
 
-
     /// Move the specified rows and simultaneously group them into a contiguous
     /// block placed starting at `target_row`. Selected rows preserve their
     /// relative order within the group. Unselected rows preserve their relative
@@ -562,7 +562,6 @@ impl Default for MsaEngine {
         Self::new()
     }
 }
-
 
 /// Standalone sequence alignment function for off-thread execution (e.g. AlignerWorker).
 /// Takes a FASTA string (gapped or ungapped), re-aligns all sequences using MAFFT FFT-NS-1,

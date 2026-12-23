@@ -1,8 +1,7 @@
 //! Search result types and sequence search algorithms.
 
-use serde::Serialize;
 use crate::constants::MAX_SEARCH_RESULTS;
-
+use serde::Serialize;
 
 #[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]

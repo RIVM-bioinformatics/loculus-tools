@@ -2,11 +2,10 @@
 
 use wasm_bindgen::JsValue;
 
-
-use crate::constants::MAX_SEARCH_RESULTS;
 use super::algorithms::{Match, MatrixType, SearchResult, naive_search};
 use crate::MsaEngine;
 use crate::alphabets::{is_amino, is_gap, is_iupac};
+use crate::constants::MAX_SEARCH_RESULTS;
 
 fn is_valid_nucleotide_query(query: &str) -> bool {
     if query.is_empty() {

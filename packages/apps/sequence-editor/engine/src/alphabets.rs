@@ -4,10 +4,8 @@
 //! IUPAC nucleotide codes, gap characters, and amino acids, plus pure
 //! codon and three-frame sequence translation helpers.
 
-
-
 use crate::MsaEngine;
-use crate::errors::{StructuredEngineError, ErrorContext};
+use crate::errors::{ErrorContext, StructuredEngineError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TranslateError {
@@ -35,7 +33,6 @@ pub(crate) fn validate_reading_frame(frame: u8) -> Result<(), TranslateError> {
     }
     Ok(())
 }
-
 
 // Alphabet type
 
@@ -200,7 +197,6 @@ pub const fn translate_codon(codon: [u8; 3]) -> u8 {
     }
 }
 
-
 pub(crate) fn translate(
     engine: &mut MsaEngine,
     reading_frame: u8,
@@ -231,7 +227,6 @@ pub(crate) fn translate(
         engine.aminoacid_sequences.concat().as_slice(),
     ))
 }
-
 
 /// Get the amino acid sequences for a specific reading frame from the nucleotide sequences.
 /// `reading_frame` should be 1, 2, or 3.
@@ -272,7 +267,6 @@ pub fn get_amino_acid_sequences(
     amino_acid_sequences
 }
 
-
 //todo: check if we can combine get_amino_acid_sequences and get_amino_acid_codon_overlay into a single function with a flag for overlay (?)
 /// Get the amino acid codon overlay for a specific reading frame from the nucleotide sequences.
 /// `reading_frame` should be 1, 2, or 3.
@@ -311,4 +305,3 @@ pub fn get_amino_acid_codon_overlay(
     }
     amino_acid_codon_overlay
 }
-

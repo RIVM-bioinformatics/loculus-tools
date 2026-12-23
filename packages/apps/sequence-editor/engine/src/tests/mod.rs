@@ -3,7 +3,7 @@
 pub(crate) mod helpers;
 
 mod alphabets;
-mod errors;
 mod data_modification;
+mod errors;
 mod viewport;
 mod workflows;

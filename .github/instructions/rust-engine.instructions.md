@@ -9,15 +9,15 @@ applyTo: "packages/apps/**/engine/**/*.{rs,toml}"
 - Coordinate system & slice invariants:
   - Coordinate ranges are 0-indexed and **inclusive** `[start_row, end_row]` and `[start_col, end_col]`.
   - Viewport row ranges clamp to loaded sequence bounds (`row_end = end_row.min(sequences.len().saturating_sub(1))`).
-  - The returned byte invariant is `bytes.len() == rows * cols`, where `rows` and `cols` represent the actual slice dimensions.
-  - Invalid ranges (such as `start_row > clamped_end_row` or `start_col > end_col`) or empty alignments return an empty slice (`0` bytes).
-  - Columns extending past a sequence's end are padded with ASCII space (`0x20`).
-- State mutations and history:
+  - `update_viewport` returns full clamped rows right-padded with ASCII space (`0x20`) to `alignment_width` (`rows * alignment_width` bytes); invalid ranges (such as `start_row > clamped_end_row` or `start_col > end_col`), oversized requests, or empty alignments return an empty slice (`0` bytes). The frontend `EngineWorker` slices visible columns `[startCol, endCol]` and pads beyond `alignment_width` to preserve the `bytes.len() == rows * cols` UI invariant.
+- State mutations, wire types, and history:
   - Differentiate structural edits (row insertion/deletion/reordering, full alignment shifts) from single base substitutions.
-  - Preserve undo/redo history invariants according to the engine design documentation (`packages/apps/sequence-editor/engine/engine.md`).
+  - Every data-modifying `MsaEngine` method goes through `track_modification` and returns `Result<DataModificationResult, StructuredEngineError>` (`{ changed, revision }`), with TypeScript wire declarations emitted via `tsify`.
+  - Preserve undo/redo history and cache-invalidation invariants (`aminoacid_sequences` and `codon_overlay`) according to `packages/apps/sequence-editor/engine/engine.md`.
 - Test organization:
   - Do not place unit tests inline inside implementation source files.
-  - Keep unit tests in separate linked module files `<module>_tests.rs` under `src/` (e.g. `engine_tests.rs`, `alphabets_tests.rs`), conditionally declared in `lib.rs` with `#[cfg(test)] mod <module>_tests;`. This keeps implementation modules focused and cleanly namespaces `cargo test` results.
+  - Domain modules (`alignment`, `history`, `io`, `mutations`, `search`) keep their unit tests in `<domain>/tests.rs`, conditionally declared in `<domain>/mod.rs` with `#[cfg(test)] mod tests;`.
+  - Root-layer tests, shared test fixtures (`helpers.rs`), and cross-module workflow tests live under `src/tests/` (e.g. `alphabets.rs`, `data_modification.rs`, `errors.rs`, `viewport.rs`, `workflows.rs`), conditionally declared in `src/lib.rs` with `#[cfg(test)] mod tests;`. This keeps implementation modules focused and cleanly namespaces `cargo test` results.
 - Quality checks:
   - Run checks inside the engine directory:
     ```bash

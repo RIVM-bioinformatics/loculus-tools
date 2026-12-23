@@ -30,12 +30,12 @@ The development server runs on Vite's configured port, normally `http://localhos
 
 The runtime has four focused layers:
 
-1. `engine/src/lib.rs` owns the alignment matrix, FASTA parsing, mutations, row/column operations, undo/redo, search, metadata, viewport slices, and deterministic FASTA export.
-2. `frontend/src/engine/` runs the generated WASM module in a Web Worker and correlates typed requests and responses.
-3. `useSequenceEditor` owns UI-only state and serializes commands. React never stores or reconstructs the full alignment.
-4. `AlignmentGrid` requests only an overscanned visible rectangle, paints base and selection layers on canvas, caches visible names, and exposes keyboard and pointer interaction through an accessible grid surface.
+1. `engine/src/` owns the alignment matrix, FASTA parsing/export (`io`), mutations and row/column operations (`mutations`), bounded undo/redo history (`history`), search (`search`), MAFFT re-alignment (`alignment`), translation/alphabets (`alphabets`), viewport/codon-overlay extraction (`viewport`), and Tsify-typed wire contracts (`data_modification`, `errors`), exposed through `lib.rs`.
+2. `frontend/src/classes/workers/` (`EngineWorker`, `AlignerWorker`) runs the generated WASM module in Web Workers off the main thread.
+3. `frontend/src/classes/services/EditorWorkerService` serializes typed Comlink commands, manages off-thread re-alignment cancellation, and propagates `DataModificationResult` and `StructuredEngineError`.
+4. `frontend/src/components/ui/SequenceEditor` renders the virtualized 2D canvas grid (nucleotide, codon-overlay, and amino-acid reading modes), manages selection/navigation and keyboard shortcuts, and refreshes metadata and visible slices after applied edits.
 
-`TestHarness`, `BenchmarkPanel`, and `SliceCanvas` remain available as developer diagnostics but are not mounted by [`main.tsx`](./frontend/src/main.tsx). Material UI supplies the application controls and the shared frontend package supplies the visual theme.
+Material UI supplies the application controls and `@rivm-loculus-tools/common-frontend` supplies the shared layout, authentication, and visual theme.
 
 ## Import And Export
 
@@ -90,4 +90,4 @@ pnpm build-wasm
 
 ## Deliberately Deferred
 
-The first release does not include Loculus API integration, authentication, autosave, metadata tables, additional built-in palette presets, amino-acid rendering, or deployment configuration. Amino-acid palette entries are stored for forward compatibility, but the editor is currently nucleotide-focused.
+Autosave, metadata tables, and additional built-in palette presets remain out of scope for the current editor package. Nucleotide, codon-overlay, and condensed amino-acid reading modes are supported client-side via the Rust/WASM engine.

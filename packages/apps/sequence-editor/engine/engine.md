@@ -6,8 +6,8 @@ Here, it is described what the engine is, how it is implemented, how it is expos
 to JavaScript, and how it fits into the wider architecture.
 
 > [!NOTE]
-> **Scope:** This document covers the engine itself (`src/lib.rs`) and its
-> WASM boundary. The Web Worker bridge, the React UI, and the Canvas renderer are
+> **Scope:** This document covers the engine crate (`packages/apps/sequence-editor/engine/src/`) and its
+> WASM boundary. The Web Worker bridge (`EngineWorker` / `AlignerWorker`), `EditorWorkerService`, the React UI, and the Canvas renderer are
 > separate layers that *consume* the engine; they are referenced here only where
 > they shape the engine's API.
 >
@@ -80,21 +80,42 @@ It is purely a synchronous in-memory data engine.
 
 ## 2. Where It Lives
 
-```
-sequence-editor/
-├── Cargo.toml          # crate manifest (note: capital C)
-├── src/
-│   └── lib.rs          # the entire engine (MsaEngine + UndoCommand + tests)
-├── www/                # Vite + React + MUI test harness (consumer)
-│   ├── src/engine/     # worker bridge + RPC hook + protocol types
-│   └── wasm/           # wasm-pack build output
-└── target/             # cargo build artifacts
+```text
+packages/apps/sequence-editor/
+├── engine/
+│   ├── Cargo.toml                # crate manifest (edition 2024, resolver 3)
+│   ├── src/
+│   │   ├── lib.rs                # thin #[wasm_bindgen] entrypoint & MsaEngine
+│   │   ├── alphabets.rs          # IUPAC/gap/amino alphabets & 3-frame translation
+│   │   ├── constants.rs          # history, search, viewport & alignment limits
+│   │   ├── data_modification.rs  # DataModificationResult (Tsify) & track_modification
+│   │   ├── errors.rs             # EditError, StructuredEngineError, ErrorContext (Tsify)
+│   │   ├── viewport.rs           # update_viewport & codon_overlay
+│   │   ├── alignment/            # MAFFT FFT-NS-1 realign, align_fasta, apply_aligned_fasta + tests.rs
+│   │   ├── history/              # UndoCommand records, bounded stacks, undo/redo replay + tests.rs
+│   │   ├── io/                   # FASTA parsing, load_fasta, gapped/ungapped export + tests.rs
+│   │   ├── mutations/            # cell/column & row mutations, domain errors + tests.rs
+│   │   ├── search/               # nucleotide/amino-acid/header search algorithms & queries + tests.rs
+│   │   └── tests/                # shared helpers + root-layer/workflow unit tests
+│   └── wasm/                     # wasm-pack build output (@rivm-loculus-tools/sequence-editor-wasm)
+├── frontend/                     # reusable React/Vite library (@rivm-loculus-tools/sequence-editor)
+└── frontend-demo/                # standalone demo app (@rivm-loculus-tools/sequence-editor-demo)
 ```
 
-The engine is a single-file crate: all logic lives in `src/lib.rs`. The crate
-is configured in `Cargo.toml` as:
+`src/lib.rs` acts as the thin `#[wasm_bindgen]` entrypoint: core primitives live
+at the crate root, while domain logic lives in dedicated modules (`alignment`,
+`history`, `io`, `mutations`, `search`), each with its own `tests.rs` module.
+Root-layer and cross-module tests live under `src/tests/`.
+
+The crate is configured in `Cargo.toml` as:
 
 ```toml
+[package]
+name = "sequence-editor"
+version = "0.1.0"
+edition = "2024"
+resolver = "3"
+
 [lib]
 crate-type = ["cdylib", "rlib"]   # cdylib → .wasm; rlib → native tests
 
@@ -102,16 +123,12 @@ crate-type = ["cdylib", "rlib"]   # cdylib → .wasm; rlib → native tests
 wasm-bindgen = "0.2.125"
 js-sys = "0.3.77"                 # requires 0.3.x; "0.2" resolves to an ancient broken version
 serde-wasm-bindgen = "0.6"
-mafft = "0.2.0"                   # pure-Rust MAFFT v7.526 implementation
+mafft = { version = "0.2.0", default-features = false }  # pure-Rust MAFFT implementation
+tsify = "0.5.8"                   # emits TS declarations for wire types into sequence_editor.d.ts
 
 [dependencies.serde]
 version = "1.0"
 features = ["derive"]
-
-[profile.release]
-opt-level = 3
-lto = true
-codegen-units = 1
 ```
 
 > **Note:** `js-sys` requires `0.3.x` (any `0.3` release). Using
@@ -132,24 +149,31 @@ pub const DEFAULT_MAX_HISTORY_BYTES: usize = 256 * 1024 * 1024;
 
 #[wasm_bindgen]
 pub struct MsaEngine {
-    nucleotide_sequences: Vec<Vec<u8>>,       // the alignment matrix, row-major
-    aminoacid_sequences: Vec<AminoacidSequence>, // lazily computed 3-frame translation cache
-    names: Vec<String>,                       // one row identifier per sequence
-    alignment_width: usize,                   // global column count
-    viewport_buffer: Vec<u8>,                 // reusable slice buffer
-    undo_stack: VecDeque<UndoCommand>,
-    redo_stack: VecDeque<UndoCommand>,
-    history_bytes: usize,
-    max_undo_depth: usize,
-    max_history_bytes: usize,
-    revision: usize,
+    pub(crate) nucleotide_sequences: Vec<Vec<u8>>, // the alignment matrix, row-major
+    pub(crate) aminoacid_sequences: Vec<Vec<u8>>,  // lazily computed translation cache for active reading frame
+    pub(crate) codon_overlay: Vec<Vec<u8>>,        // lazily computed per-base codon overlay cache
+    pub(crate) include_codon_map: bool,            // whether codon_overlay() should return data
+    pub(crate) include_translation_map: bool,      // whether translate() should return data
+    pub(crate) reading_frame: Option<u8>,          // active 1-based reading frame (1, 2, or 3)
+    pub(crate) names: Vec<String>,                 // one row identifier per sequence
+    pub(crate) alignment_width: usize,             // global column count
+    pub(crate) viewport_buffer: Vec<u8>,           // reusable slice buffer
+    pub(crate) undo_stack: VecDeque<UndoCommand>,
+    pub(crate) redo_stack: VecDeque<UndoCommand>,
+    pub(crate) history_bytes: usize,
+    pub(crate) max_undo_depth: usize,
+    pub(crate) max_history_bytes: usize,
+    pub(crate) revision: usize,
 }
 ```
 
 | Field | Purpose |
 | ------- | --------- |
 | `nucleotide_sequences` | The matrix. Each inner `Vec<u8>` is one sequence of ASCII bytes (`b'A'`, `b'-'`, ...). |
-| `aminoacid_sequences` | Lazily populated 3-frame translation cache; invalidated on every applied mutation, `undo()`, `redo()`, and `load_fasta()`. |
+| `aminoacid_sequences` | Lazily populated condensed amino-acid translation cache for `reading_frame`; invalidated on reading-frame changes, applied mutations, `undo()`, `redo()`, `load_fasta()`, and `reset()`. |
+| `codon_overlay` | Lazily populated full-width codon overlay cache for `reading_frame`; invalidated alongside `aminoacid_sequences`. |
+| `include_codon_map` / `include_translation_map` | Feature flags controlling whether `codon_overlay()` / `translate()` compute and return non-empty buffers. |
+| `reading_frame` | Currently selected 1-based reading frame (`Some(1..=3)` or `None`). Changing it clears both translation caches. |
 | `names` | Row identifiers, parallel to `nucleotide_sequences`. |
 | `alignment_width` | The global number of columns. Set from the longest sequence at load time. |
 | `viewport_buffer` | A single reusable buffer for viewport extraction, pre-allocated to ~5000 bytes and grown on demand. |
@@ -172,29 +196,46 @@ History is stored without `Clone` using compact reversible record structs and po
 - **`PrependedSequences(PrependedSequencesRecord { count, names, sequences, previous_alignment_width })`**: stores `count` only on `undo_stack`; when undone onto `redo_stack`, holds drained `names`/`sequences`.
 - **`ReplaceMatrix(ReplacedMatrixRecord { sequences, previous_alignment_width })`**: swaps `nucleotide_sequences` via `std::mem::replace`/`std::mem::swap` for `realign` and `apply_aligned_fasta`.
 
-`UndoCommand::estimated_byte_size(&self) -> usize` computes `size_of::<Self>()` plus heap capacities of owned vectors/strings. `push_to_undo_stack()` clears `redo_stack`, evicts oldest `undo_stack` entries via `pop_front()` until both `max_undo_depth` and `max_history_bytes` are satisfied, recomputes `history_bytes`, increments `revision`, and clears `aminoacid_sequences`.
+`UndoCommand::estimated_byte_size(&self) -> usize` computes `size_of::<Self>()` plus heap capacities of owned vectors/strings. `push_to_undo_stack()` clears `redo_stack`, evicts oldest `undo_stack` entries via `pop_front()` until both `max_undo_depth` and `max_history_bytes` are satisfied, recomputes `history_bytes`, increments `revision`, and clears both `aminoacid_sequences` and `codon_overlay`.
+
+### 3.3 `DataModificationResult`
+
+Every data-modifying `MsaEngine` method delegates to `self.track_modification(...)` in `src/data_modification.rs` and returns `Result<DataModificationResult, StructuredEngineError>`:
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Tsify)]
+#[serde(rename_all = "camelCase")]
+pub struct DataModificationResult {
+    pub changed: bool,   // true iff revision advanced during the call
+    pub revision: usize, // engine revision after the call
+}
+```
+
+`DataModificationResult` derives `Tsify` and implements `WasmDescribe` / `IntoWasmAbi` via `tsify::Ts<Self>`, so `wasm-pack` emits its TypeScript interface directly into `wasm/sequence_editor.d.ts` while Rust callers and tests receive the plain struct.
 
 ---
 
 ## 4. The WASM Boundary API
 
 All public methods are exposed to JavaScript via `wasm-bindgen`. The engine
-returns `js_sys::Uint8Array` (or writes into caller-provided buffers) rather
-than raw `*const u8` pointers, because the engine lives inside a Web Worker and
-raw pointers are only meaningful within that worker's WASM linear memory.
+returns `js_sys::Uint8Array` rather than raw `*const u8` pointers, because the
+engine lives inside a Web Worker and raw pointers are only meaningful within
+that worker's WASM linear memory. Wire types (`DataModificationResult`,
+`StructuredEngineError`, `ErrorContext`, `InvalidCharacterContext`) derive
+`tsify::Tsify` so TypeScript consumers share exact generated definitions.
 
 ### 4.1 Lifecycle
 
 | Method | Signature (JS-facing) | Description |
 |--------|----------------------|-------------|
 | `new()` | `new MsaEngine()` | Construct an empty engine. |
-| `reset()` | `reset(): void` | Reset the engine to its initial empty state, clearing all sequences, names, caches, and undo/redo history while monotonically advancing `revision`. |
+| `reset()` | `reset(): DataModificationResult` | Reset the engine to its initial empty state, clearing all sequences, names, caches, reading frame, and undo/redo history while advancing `revision` (always reports `changed: true`). |
 
 ### 4.2 Loading
 
 | Method | Signature | Description |
 |--------|-----------|-------------|
-| `load_fasta` | `load_fasta(fasta: string): number` | Validate and parse FASTA atomically; prepend sequences ahead of existing rows, update width, and record a compact `PrependedSequences` command if prior state exists. Throw a structured error on invalid input. |
+| `load_fasta` | `load_fasta(fasta: string): DataModificationResult` | Validate and parse FASTA atomically; prepend sequences ahead of existing rows, update width, and record a compact `PrependedSequences` command if prior state exists. Returns `{ changed: false, revision }` for empty/whitespace-only input, or throws `StructuredEngineError` on invalid input. |
 
 `load_fasta` behavior:
 
@@ -204,8 +245,8 @@ raw pointers are only meaningful within that worker's WASM linear memory.
 - If the engine already contains state (sequences or undo/redo history), a
   `PrependedSequences` command is recorded so the addition can be undone (`Ctrl+Z` / `Cmd+Z`).
   Initial load into a fresh or reset engine keeps `undo_depth == 0` and advances `revision`.
-- Empty or whitespace-only input is a no-op that returns the current sequence
-  count without modifying `revision`, `redo_stack`, or `aminoacid_sequences`.
+- Empty or whitespace-only input is a no-op that returns `{ changed: false, revision }`
+  without modifying `revision`, `redo_stack`, `aminoacid_sequences`, or `codon_overlay`.
 - Scans line by line. A line starting with `>` begins a new record; the complete
   trimmed header after `>` becomes the row name. Validation diagnostics use the
   first whitespace-delimited token as the sequence ID.
@@ -224,53 +265,35 @@ raw pointers are only meaningful within that worker's WASM linear memory.
   **not** enforce uniform length. Shorter sequences pad with spaces during
   viewport extraction. The caller can detect ragged alignments via `get_row_length`.
 - Blank lines are ignored.
-- Returns the total number of sequences in the engine.
+- Returns `DataModificationResult { changed, revision }`.
 
 > **Assumption:** The input is expected to be *pre-aligned* (as provided by
 > Loculus). The engine does not perform alignment itself.
 
-### 4.3 Viewport Extraction
+### 4.3 Viewport, Translation, Codon Overlay, and Search
 
 | Method | Signature | Description |
 | -------- | ----------- | ------------- |
-| `update_viewport` | `update_viewport(startRow, endRow, startCol, endCol): Uint8Array` | Extract a windowed slice into the reusable buffer and return it as a `Uint8Array`. |
-| `update_viewport_into` | `update_viewport_into(startRow, endRow, startCol, endCol, out: Uint8Array): number` | Write the slice directly into a caller-provided buffer (e.g. a `SharedArrayBuffer` view). Returns bytes written. |
+| `update_viewport` | `update_viewport(startRow, endRow, startCol, endCol): Uint8Array` | Validate inclusive bounds against `MAX_VIEWPORT_BYTES`, refill the reusable viewport buffer with full clamped rows padded with `b' '` to `alignment_width` (`rows * alignment_width` bytes), and return a `Uint8Array`. Returns an empty `Uint8Array` on empty matrix or invalid/oversized bounds. |
 | `get_viewport_len` | `get_viewport_len(): number` | Bytes currently held in the viewport buffer. |
+| `codon_overlay` | `codon_overlay(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`) and, when `include_codon_map` is `true`, lazily compute and return the flattened codon overlay (`sequence_count * alignment_width` bytes, incomplete leading/trailing codons marked `'X'`, short rows space-padded). |
+| `translate` | `translate(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`) and, when `include_translation_map` is `true`, lazily compute and return flattened fixed-width condensed amino-acid sequences. |
+| `search` | `search(query: string, checkRecordNames: boolean): SearchResult` | Case-insensitive search across nucleotides, cached amino-acid sequences, and (when enabled) UTF-8 record names, capped at `MAX_SEARCH_RESULTS` (`10_000`). |
 
-**Slice semantics** (both methods):
+**Viewport slice semantics:**
 
 - Rows `[start_row, end_row]` **inclusive**; columns `[start_col, end_col]`
   **inclusive**.
 - Row indices are clamped to the number of loaded sequences.
-- Every row always contributes exactly `(end_col - start_col + 1)` bytes — a
-  **fixed stride**. Columns beyond the end of a sequence are padded with
-  `b' '` (space). This keeps the buffer strictly row-major so callers can index
-  `bytes[r * cols + c]` without inspecting per-row lengths.
-- If the engine is empty, `start_row > clamped_end_row`, or
-  `start_col > end_col`, an empty result is returned (`update_viewport` returns
-  0 bytes; `update_viewport_into` returns 0 written bytes).
+- Rust `update_viewport` writes every clamped row in full, right-padded with
+  `b' '` (space) to `alignment_width`. `EngineWorker` slices visible columns
+  `[startCol, endCol]` and pads columns past `alignment_width` with spaces so
+  the UI receives a fixed-stride `rows * cols` buffer.
+- If the engine is empty, `start_row > clamped_end_row`, `start_col > end_col`,
+  or `rows * cols > MAX_VIEWPORT_BYTES`, an empty `Uint8Array` (`0` bytes) is
+  returned.
 
-**`update_viewport` vs `update_viewport_into`:**
-
-- `update_viewport` returns a fresh `Uint8Array` copy of the internal buffer.
-  The worker can then transfer that buffer across `postMessage`.
-- `update_viewport_into` writes into a caller-owned buffer and returns the byte
-  count. It is the **zero-copy-across-boundary** path: the worker passes a
-  `Uint8Array` view backed by a `SharedArrayBuffer` that the main thread also
-  holds, and the engine writes into it via a single `memcpy` per row. The main
-  thread reads the same memory directly — no `postMessage` transfer, no
-  structured clone, no extra `ArrayBuffer.slice`.
-- `update_viewport_into` stops early if the buffer is too small to fit a full
-  row, and returns the number of complete rows written.
-
-> **Critical gotcha:** Do **not** use `update_viewport_into` with a large
-> `SharedArrayBuffer` view. `wasm-bindgen` marshals `&mut [u8]` by copying the
-> **entire** JS `Uint8Array` into WASM linear memory and back out. For a 16MB
-> SAB view this adds ~3ms per call. The recommended zero-copy path is
-> `update_viewport` (returns a zero-copy view into WASM memory) followed by a
-> single `sabView.set(view, 0)` memcpy on the worker side.
-
-### 4.4 Metadata Getters
+### 4.4 Metadata & Reading-Frame Getters / Setters
 
 | Method | Signature | Description |
 | -------- | ----------- | ------------- |
@@ -279,6 +302,10 @@ raw pointers are only meaningful within that worker's WASM linear memory.
 | `get_name` | `(row: number): string` | Row name, or `""` if out of range. |
 | `get_base` | `(row: number, col: number): number` | Raw byte at `(row, col)`, or `0` if out of range. Useful for spot-checking cells. |
 | `get_row_length` | `(row: number): number` | Length of a specific row, or `0` if invalid. Useful for detecting ragged alignments. |
+| `get_reading_frame` | `(): number \| undefined` | Currently active 1-based reading frame (`1`, `2`, or `3`), or `undefined`. |
+| `set_reading_frame` | `(frame?: number \| null): void` | Update reading frame; clears `aminoacid_sequences` and `codon_overlay` whenever the frame changes. |
+| `get_include_codon_map` / `set_include_codon_map` | `(): boolean` / `(include: boolean): void` | Get or toggle whether `codon_overlay()` returns overlay data. |
+| `get_include_translation_map` / `set_include_translation_map` | `(): boolean` / `(include: boolean): void` | Get or toggle whether `translate()` returns translated amino-acid data. |
 | `undo_depth` | `(): number` | Number of commands on the undo stack. |
 | `redo_depth` | `(): number` | Number of commands on the redo stack. |
 | `get_revision` | `(): number` | Monotonic revision counter across applied edits, non-empty loads, `undo`, `redo`, and `reset`. |
@@ -384,21 +411,21 @@ columns.
   actually changed (`seq[c] != new_base`).
 - If no cells are actually mutated (empty inputs, all out of range, or all
   targets already equal `new_base`), it is a no-op and leaves `undo_stack`,
-  `redo_stack`, `revision`, and `aminoacid_sequences` untouched.
-- Returns `Ok(())` on success, or `Err(EditError::MutateNotIupac)` on validation failure.
+  `redo_stack`, `revision`, `aminoacid_sequences`, and `codon_overlay` untouched.
+- Returns `Ok(DataModificationResult)` on success (`changed: false` on no-op), or `Err(StructuredEngineError)` (`MutateNotIupac`) on validation failure.
 
 ### 5.2 `insert_at_subset(rows, col)`
 
 Simultaneous gap insertion at a single column on a **subset** of rows. The
 inserted character is always `-` (there is no `base` parameter).
 
-- If the matrix is empty or no valid in-bounds row indices are provided, returns `Ok(())` as a no-op.
+- If the matrix is empty or no valid in-bounds row indices are provided, returns `Ok(DataModificationResult { changed: false, revision })` as a no-op.
 - Target rows receive `-` at `col_idx` (ragged short rows are padded first and their original lengths saved in `padded_short_rows`).
 - **Non-target rows have a `-` appended at the end** to keep matrix width
   consistent (they are not modified at `col_idx`).
 - `alignment_width` is updated from the resulting row lengths.
 - Records an `InsertAtSubset` undo command.
-- Returns `Ok(())` (no validation is needed since only `-` can be inserted).
+- Returns `Ok(DataModificationResult)` (no validation is needed since only `-` can be inserted).
 
 ### 5.3 `delete_at_subset(rows, col)`
 
@@ -411,18 +438,18 @@ Simultaneous deletion at a single column on a **subset** of rows.
 - **Validation (Rule 1, [section 5](#50-editing-constraints-the-ruleset)):** The character at `col` in every in-bounds target row (`col < seq.len()`) must be
   `-`. If any target row has a non-`-` character, the method returns
   `EditError::DeleteNotGap` and **no rows are modified** (all-or-nothing).
-- If no valid in-bounds target rows have a base at `col`, returns `Ok(())` as a no-op.
+- If no valid in-bounds target rows have a base at `col`, returns `Ok(DataModificationResult { changed: false, revision })` as a no-op.
 - Records a `DeleteAtSubset` undo command.
-- Returns `Ok(())` on success, or `Err(EditError::DeleteNotGap)` on validation failure.
+- Returns `Ok(DataModificationResult)` on success, or `Err(StructuredEngineError)` (`DeleteNotGap`) on validation failure.
 
 ### 5.4 `delete_column(col)`
 
 Delete a column from **every** row, shrinking `alignment_width` by 1.
 
-- No-op if the matrix is empty or `col >= alignment_width`.
+- No-op (`changed: false`) if the matrix is empty or `col >= alignment_width`.
 - This is the width-preserving inverse of a full-column insert.
 - Records a `DeleteColumn` undo command storing one `Option<u8>` per row.
-- Returns `Ok(())`.
+- Returns `Ok(DataModificationResult)`.
 
 ### 5.5 `move_horizontal(row_indices, col_indices, direction)`
 
@@ -462,55 +489,51 @@ Reorder rows without character constraints, updating both `sequences` and `names
   - Clamps `target_row` to `0..=(sequence_count - selected_count)`.
 - `move_rows_to_top(row_indices)`: snaps and groups the selected rows at the top (index `0`).
 - `move_rows_to_bottom(row_indices)`: snaps and groups the selected rows at the bottom (index `sequence_count - selected_count`).
-- **Undo History & No-Op Rule**: Every row movement permutes rows in-place via cycle decomposition and records at most **one** `RowReorder { inverse_order }` undo command. If the resulting order is identical to the current order (e.g. attempting to move rows already at boundary), no undo entry is recorded.
-- Returns `Ok(())`.
+- **Undo History & No-Op Rule**: Every row movement permutes rows in-place via cycle decomposition and records at most **one** `RowReorder { inverse_order }` undo command. If the resulting order is identical to the current order (e.g. attempting to move rows already at boundary), no undo entry is recorded and `changed: false` is returned.
+- Returns `Ok(DataModificationResult)`.
 
 ### 5.7 Row Deletion (`delete_rows`)
 
-`MsaEngine::delete_rows(&mut self, row_indices: &[usize]) -> Result<(), StructuredEngineError>`
+`MsaEngine::delete_rows(&mut self, row_indices: &[usize]) -> Result<DataModificationResult, StructuredEngineError>`
 
-- **Atomicity**: Deduplicates and bounds-checks `row_indices`. If no valid rows exist, returns `Ok(())` without pushing an undo entry. Otherwise, moves deleted rows in ascending index order into `DeletedRow`.
+- **Atomicity**: Deduplicates and bounds-checks `row_indices`. If no valid rows exist, returns `Ok(DataModificationResult { changed: false, revision })` without pushing an undo entry. Otherwise, moves deleted rows in ascending index order into `DeletedRow`.
 - **Width recalculation**: Recomputes `alignment_width` from the maximum length of remaining rows, or `0` if all rows are removed.
-- **Cache invalidation**: Clears `aminoacid_sequences` via `push_to_undo_stack`.
+- **Cache invalidation**: Clears `aminoacid_sequences` and `codon_overlay` via `push_to_undo_stack`.
 - **Zero-row state**: The matrix safely supports `sequence_count == 0`; `undo()` restores all deleted rows and original width.
 
 ### 5.8 Sequence re-alignment (`realign`)
 
 Re-aligns all loaded sequences across the whole matrix using the pure-Rust `mafft` crate (`AlignmentMode::FftNs2` with `ScoringModel::Dna` and `with_retree(1)` for FFT-NS-1).
 
-- Safe no-op when fewer than 2 sequences are loaded (no undo entry recorded).
+- Safe no-op (`changed: false`) when fewer than 2 sequences are loaded (no undo entry recorded).
 - Enforces size bounds (`MAX_ALIGNMENT_SEQUENCES = 1,000`, `MAX_ALIGNMENT_TOTAL_RESIDUES = 5,000,000`, and `MAX_ALIGNMENT_OUTPUT_CELLS = 500,000,000`) returning `InputTooLarge` if exceeded to prevent WASM linear memory exhaustion.
 - Strips existing gap characters (`-`) prior to invoking MAFFT progressive alignment.
 - Preserves all-gap or empty rows mid-edit, emitting them as uniform all-gap rows with length equal to the aligned width.
 - Requires at least 2 sequences containing non-gap nucleotide residues; rejects with `EmptySequence` error before mutating state if fewer than 2 sequences have residues.
 - Unaligned/ragged sequences are progressively aligned; `alignment_width` is updated to the maximum sequence length after alignment.
-- Swaps the previous matrix into a `ReplaceMatrix` undo entry prior to mutating (or returns without recording if the aligned matrix is byte-for-byte identical), enabling complete multi-level transactional `undo()` and `redo()`.
-- Invalidates and clears `aminoacid_sequences` cache when the matrix changes so subsequent translated views reflect the new alignment coordinates.
-- Returns `Ok(())`.
+- Swaps the previous matrix into a `ReplaceMatrix` undo entry prior to mutating (or returns `changed: false` without recording if the aligned matrix is byte-for-byte identical), enabling complete multi-level transactional `undo()` and `redo()`.
+- Invalidates and clears `aminoacid_sequences` and `codon_overlay` caches when the matrix changes so subsequent translated views reflect the new alignment coordinates.
+- Returns `Ok(DataModificationResult)`.
 
 ### 5.9 External alignment integration (`apply_aligned_fasta` & `align_fasta`)
 
 To support non-blocking and cancelable sequence re-alignment, the engine provides:
 - Standalone `align_fasta(fasta_content: &str) -> Result<String, StructuredEngineError>`: Computes MAFFT FFT-NS-1 on an unaligned or gapped FASTA string, suitable for execution inside an ephemeral worker without initializing the full engine. Preserves all-gap rows and returns formatted FASTA or returns `StructuredEngineError` if UTF-8 encoding or validation fails.
-- Method `apply_aligned_fasta(&mut self, fasta_content: &str, expected_revision: Option<usize>) -> Result<(), StructuredEngineError>`: Checks `expected_revision` first (returning `"StaleRevision"` before parsing FASTA if mismatched), then validates that sequence counts match, all aligned rows have uniform equal lengths, sequence headers and order match the current matrix, and ungapped residue identities are strictly conserved. If the resulting matrix is byte-for-byte identical to the current state (`names`, `sequences`, and `alignment_width`), leaves history, `revision`, and `aminoacid_sequences` untouched; otherwise swaps the previous matrix into a `ReplaceMatrix` command onto `undo_stack`, updates `alignment_width`, increments `revision`, and clears `aminoacid_sequences`.
+- Method `apply_aligned_fasta(&mut self, fasta_content: &str, expected_revision: Option<usize>) -> Result<DataModificationResult, StructuredEngineError>`: Checks `expected_revision` first (returning `"StaleRevision"` before parsing FASTA if mismatched), then validates that sequence counts match, all aligned rows have uniform equal lengths, sequence headers and order match the current matrix, and ungapped residue identities are strictly conserved. If the resulting matrix is byte-for-byte identical to the current state (`names`, `sequences`, and `alignment_width`), returns `changed: false` and leaves history, `revision`, `aminoacid_sequences`, and `codon_overlay` untouched; otherwise swaps the previous matrix into a `ReplaceMatrix` command onto `undo_stack`, updates `alignment_width`, increments `revision`, and clears `aminoacid_sequences` and `codon_overlay`.
 
 ### 5.10 Structured errors
 
-WASM-facing edit methods and `load_fasta` return
-`Result<_, StructuredEngineError>`. The
-private `MutateError`, `DeleteError`, and `MoveError` variants preserve the
-failing coordinates, base, and direction. Their conversions create a stable
-error code, readable message, and optional `ErrorContext` fields. The
-`translate` method similarly returns `InvalidReadingFrame` with the invalid
-frame in context instead of silently selecting frame 0.
+WASM-facing data-modifying methods return `Result<DataModificationResult, StructuredEngineError>`, and `translate` / `codon_overlay` / FASTA export methods return `Result<_, StructuredEngineError>`. The private `MutateError`, `DeleteError`, `MoveError` (in `src/mutations/errors.rs`), and `TranslateError` (in `src/alphabets.rs`) variants preserve the failing coordinates, base, direction, or reading frame. Their conversions produce a stable error code, readable message, and optional `ErrorContext` fields.
 
 ```rust
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
 pub struct StructuredEngineError {
   pub code: String,
   pub message: String,
   pub context: Option<Box<ErrorContext>>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Tsify)]
 pub struct ErrorContext {
   pub row: Option<usize>,
   pub col: Option<usize>,
@@ -526,6 +549,7 @@ pub struct ErrorContext {
   pub invalid_characters: Option<Vec<InvalidCharacterContext>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
 pub struct InvalidCharacterContext {
   pub sequence_id: String,
   pub position: usize,
@@ -535,19 +559,13 @@ pub struct InvalidCharacterContext {
 }
 ```
 
-The types derive `serde::Serialize`; `From<StructuredEngineError> for JsValue`
-uses `serde_wasm_bindgen` so wasm-bindgen throws the structured object. Context is
-boxed (`Option<Box<ErrorContext>>`) to keep the error type compact and avoid
-oversized `Result` types, while serializing identically to JavaScript. Optional
-context fields are omitted when absent. The worker normalizes that thrown value
-and posts `{ ok: false, error }` for edit, load, translation, and viewport
-failures; unexpected exceptions use code `UnexpectedRuntimeError`. Invalid or
-oversized viewport requests use `InvalidViewport` with the available starting
-row/column.
-Direct Rust/WASM translation calls also check inclusive dimensions and their
-product against `MAX_VIEWPORT_BYTES` before reserving viewport memory. Overflow,
-oversized results, or reservation failures return `InvalidViewport` with
-`row`, `col`, and `frame` context.
+The types derive `serde::Serialize` and `tsify::Tsify`; `From<StructuredEngineError> for JsValue`
+uses `serde_wasm_bindgen` so wasm-bindgen throws the plain structured object while
+`tsify` emits matching TypeScript interfaces (`StructuredEngineError`,
+`ErrorContext`, `InvalidCharacterContext`) into `wasm/sequence_editor.d.ts`.
+Context is boxed (`Option<Box<ErrorContext>>`) to keep the error type compact
+and avoid oversized `Result` types, while serializing identically to JavaScript.
+Optional context fields are omitted when absent.
 
 | Code | Meaning | Context |
 | ---------- | ------- | --------- |
@@ -555,11 +573,10 @@ oversized results, or reservation failures return `InvalidViewport` with
 | `MutateNotIupac` | Target or replacement character is not IUPAC or `-`. | `row`, `col`, and/or `base` |
 | `MoveNotIupac` | Selected block contains a non-IUPAC character. | `row`, `col`, `base` |
 | `MoveNoGapTarget` | No adjacent gap or alignment boundary reached. | `row`, `col`, `direction`, and optional `base` |
-| `InvalidReadingFrame` | Translation requested a frame outside 0, 1, or 2. | `frame` |
-| `InvalidViewport` | Viewport bounds overflow, exceed capacity, or translation memory cannot be reserved. | `row`, `col`, and `frame` for translation |
-| `UnexpectedRuntimeError` | Unrecognized runtime failure. | None unless available |
+| `InvalidReadingFrame` | `translate` or `codon_overlay` requested a frame outside 1, 2, or 3. | `frame` |
 | `InvalidAlphabet` | Sequence contains characters outside IUPAC nucleotides and `-`. | `invalidCharacters` lists every occurrence; scalar fields mirror the first |
 | `InvalidFastaFormat` | Sequence data appears before a FASTA header. | `line` |
+| `InvalidUtf8` | Sequence could not be encoded as UTF-8 during `align_fasta`. | `sequenceId` |
 | `StaleRevision` | `apply_aligned_fasta` received an `expected_revision` that does not match `self.revision`. | None |
 | `AlignmentMismatch` | `apply_aligned_fasta` sequence count, lengths, headers, or residues do not match the current matrix. | `row`, `sequenceId` on residue mismatch |
 | `EmptySequence` | Fewer than 2 sequences contain nucleotide residues for alignment. | `row`, `sequenceId` |
@@ -570,34 +587,34 @@ oversized results, or reservation failures return `InvalidViewport` with
 
 ## 6. Undo / Redo
 
-The engine maintains bounded `VecDeque<UndoCommand>` stacks (`undo_stack` and `redo_stack`). Every applied mutation pushes onto `undo_stack` via `push_to_undo_stack()`, clears `redo_stack`, evicts oldest entries in FIFO order when `max_undo_depth` (`2000`) or `max_history_bytes` (`256 MiB`) would be exceeded, recomputes `history_bytes`, increments `revision`, and clears `aminoacid_sequences`.
+The engine maintains bounded `VecDeque<UndoCommand>` stacks (`undo_stack` and `redo_stack`) in `src/history/`. Every applied mutation pushes onto `undo_stack` via `push_to_undo_stack()`, clears `redo_stack`, evicts oldest entries in FIFO order when `max_undo_depth` (`2000`) or `max_history_bytes` (`256 MiB`) would be exceeded, recomputes `history_bytes`, increments `revision`, and clears `aminoacid_sequences` and `codon_overlay`.
 
-### 6.1 `undo(): boolean`
+### 6.1 `undo(): DataModificationResult`
 
-Pops the most recent command (`pop_back()`) and reverses it in-place:
+Pops the most recent command (`pop_back()`) via `history::apply_undo_action()` and reverses it in-place:
 
-- **`Substitutions`**: swaps `(row, col, target_base)` in-place inside `positions` with zero heap allocations (filtering out-of-bounds entries via compaction); returns `false` without incrementing `revision` if zero cells were in-bounds.
+- **`Substitutions`**: swaps `(row, col, target_base)` in-place inside `positions` with zero heap allocations (filtering out-of-bounds entries via compaction); leaves `revision` unchanged (`changed: false`) if zero cells were in-bounds.
 - **`HorizontalMove` / `RowReorder` / `InsertAtSubset` / `DeleteAtSubset` / `DeleteColumn` / `DeletedRow` / `PrependedSequences` / `ReplaceMatrix`**: applies the exact compact inverse in-place or via pointer swaps (`DeletedRow` moves restored rows back into the matrix and keeps only `row_indices` on `redo_stack`; `PrependedSequences` drains prepended rows onto `redo_stack`; `ReplaceMatrix` swaps buffers via `std::mem::swap`).
 
-Recomputes `history_bytes`, enforces `max_history_bytes` across both stacks, increments `revision`, and clears `aminoacid_sequences`. Specifically:
+Recomputes `history_bytes`, enforces `max_history_bytes` across both stacks, increments `revision`, and clears `aminoacid_sequences` and `codon_overlay`. Specifically:
 
 - If the reverse command's `estimated_byte_size()` alone exceeds `max_history_bytes`, `redo_stack` is cleared and the oversized redo entry is not pushed (preserving earlier `undo_stack` entries while preventing older redo entries from skipping over the un-recorded undone step).
 - Otherwise, the reverse command is pushed onto `redo_stack`, `history_bytes` is recomputed, and if `history_bytes > max_history_bytes`, oldest `undo_stack` entries are evicted first (`pop_front()`), followed by oldest `redo_stack` entries (`pop_front()`) if `undo_stack` is empty.
 
-Returns `true` if an undo was applied, `false` if the undo stack was empty or degenerate.
+Returns `Ok(DataModificationResult { changed, revision })` (`changed: true` if an undo was applied, `changed: false` if the undo stack was empty or degenerate).
 
-### 6.2 `redo(): boolean`
+### 6.2 `redo(): DataModificationResult`
 
-Symmetric to `undo`. Pops from `redo_stack`, re-applies the forward edit in-place, pushes the reverse command back to `undo_stack` while enforcing `max_undo_depth` and `max_history_bytes` (clearing `undo_stack` without pushing if the command itself exceeds `max_history_bytes` or `max_undo_depth == 0`, otherwise evicting oldest `undo_stack` then oldest `redo_stack` entries as needed), recomputes `history_bytes`, increments `revision`, and clears `aminoacid_sequences`.
+Symmetric to `undo`. Pops from `redo_stack`, re-applies the forward edit in-place via `history::apply_redo_action()`, pushes the reverse command back to `undo_stack` while enforcing `max_undo_depth` and `max_history_bytes` (clearing `undo_stack` without pushing if the command itself exceeds `max_history_bytes` or `max_undo_depth == 0`, otherwise evicting oldest `undo_stack` then oldest `redo_stack` entries as needed), recomputes `history_bytes`, increments `revision`, and clears `aminoacid_sequences` and `codon_overlay`.
 
-Returns `true` if a redo was applied, `false` if the redo stack was empty or degenerate.
+Returns `Ok(DataModificationResult { changed, revision })` (`changed: true` if a redo was applied, `changed: false` if the redo stack was empty or degenerate).
 
 ### 6.3 Invariants
 
-- No-op mutations leave `undo_stack`, `redo_stack`, `revision`, and `aminoacid_sequences` untouched.
+- No-op mutations return `changed: false` and leave `undo_stack`, `redo_stack`, `revision`, `aminoacid_sequences`, and `codon_overlay` untouched.
 - A new applied edit after an undo clears `redo_stack` (the redo branch is invalidated).
 - `history_bytes` is always recomputed from `undo_stack` + `redo_stack` so payload transitions (`DeletedRow`, `PrependedSequences`, `ReplaceMatrix`) never drift, and `get_history_bytes() <= get_max_history_bytes()` holds across `push_to_undo_stack()`, `undo()`, `redo()`, `set_max_undo_depth()`, and `set_max_history_bytes()`.
-- `undo()` and `redo()` clear the cached `aminoacid_sequences` so translated views remain consistent with restored nucleotide states.
+- `undo()` and `redo()` clear both `aminoacid_sequences` and `codon_overlay` so translated and overlay views remain consistent with restored nucleotide states.
 
 ---
 
@@ -605,30 +622,31 @@ Returns `true` if a redo was applied, `false` if the redo stack was empty or deg
 
 ### 7.1 From Rust (native tests)
 
-The engine is a normal Rust crate and can be exercised directly. The test module
-in `src/lib.rs` is the canonical example. Run with:
+The engine is a normal Rust crate and can be exercised directly. Unit tests live
+in `<domain>/tests.rs` and `src/tests/`. Run with:
 
 ```bash
-cargo test          # from sequence-editor/
+cargo test          # from packages/apps/sequence-editor/engine/
 ```
 
 A minimal native usage:
 
 ```rust
 let mut e = MsaEngine::new();
-e.load_fasta(">seq1\nATGCATGC\n>seq2\nATGGTG-A").unwrap();
+let loaded = e.load_fasta(">seq1\nATGCATGC\n>seq2\nATGGTG-A").unwrap();
+assert!(loaded.changed);
 assert_eq!(e.get_sequence_count(), 2);
 assert_eq!(e.get_alignment_width(), 8);
 
-// Mutation methods return Result<(), StructuredEngineError>.
-assert_eq!(e.mutate_base(&[0], &[3], b'G'), Ok(()));
+// Mutation, undo, and redo methods return Result<DataModificationResult, StructuredEngineError>.
+let mutated = e.mutate_base(&[0], &[3], b'G').unwrap();
+assert!(mutated.changed);
 assert_eq!(e.get_base(0, 3), b'G');
-assert!(e.undo());
+assert!(e.undo().unwrap().changed);
 assert_eq!(e.get_base(0, 3), b'C');
 
 // Attempting to delete a non-gap returns a structured error.
-let err = e.delete_at_subset(&[0], 0); // col 0 is 'A', not '-'
-let err = err.unwrap_err();
+let err = e.delete_at_subset(&[0], 0).unwrap_err(); // col 0 is 'A', not '-'
 assert_eq!(err.code, "DeleteNotGap");
 assert_eq!(err.context.unwrap().base.as_deref(), Some("A"));
 assert_eq!(e.get_base(0, 0), b'A'); // unchanged
@@ -636,118 +654,96 @@ assert_eq!(e.get_base(0, 0), b'A'); // unchanged
 
 ### 7.2 From JavaScript (via WASM)
 
-The engine is compiled with `wasm-pack`:
+The engine is compiled via the monorepo build script (which runs `wasm-pack` and
+rewrites the generated package name to `@rivm-loculus-tools/sequence-editor-wasm`):
 
 ```bash
-wasm-pack build --target web --release --out-dir www/wasm
+pnpm build-wasm
 ```
 
-The generated bindings expose the methods described in [section 4](#4-the-wasm-boundary-api). Note that `&[usize]`
-maps to a `Uint32Array` in the JS bindings (not a plain `number[]`).
+The generated bindings in `engine/wasm/sequence_editor.d.ts` expose the methods
+described in [section 4](#4-the-wasm-boundary-api) plus the Tsify-generated wire
+interfaces (`DataModificationResult`, `StructuredEngineError`, `ErrorContext`,
+`InvalidCharacterContext`). Note that `&[usize]` maps to `Uint32Array | number[]`
+in the JS bindings.
 
 ### 7.3 From the Web Worker (the intended production path)
 
-The engine instance is owned by a Web Worker (`www/src/engine/engine.worker.ts`).
-The UI never calls the engine directly; it sends typed request messages over
-`postMessage` and awaits responses. The worker:
+The engine instance is owned by `EngineWorker`
+(`frontend/src/classes/workers/EngineWorker/EngineWorker.ts`), exposed to the
+main thread via Comlink and wrapped by `EditorWorkerService`
+(`frontend/src/classes/services/EditorWorkerService/EditorWorkerService.ts`).
+The UI never calls the WASM module directly:
 
-1. Initializes the WASM module and constructs a single `MsaEngine` on startup
-   (self-init at module load — **not** lazily on the first message, to avoid a
-   chicken-and-egg problem where the UI waits for a `ready` signal that only
-   fires after a command triggers init).
-2. Handles `load`, `viewport`, `mutate`, `insert`, `delete`, `undo`, `redo`,
-   and `meta` requests. Edit and translation failures are normalized to
-   `{ok: false, error: {code, message, context?}}`; successful calls post
-   `{ok: true}`. Unknown exceptions use `UnexpectedRuntimeError`.
-3. For viewport requests, transfers the returned `ArrayBuffer` (or writes into a
-   shared `SharedArrayBuffer`) so binary data crosses the boundary without a
-   second copy.
-
-The main thread uses a promise-based RPC hook (`useEngineWorker.ts`) that
-correlates responses to requests via a `reqId` counter.
-
-> **Transfer gotcha:** When transferring an `ArrayBuffer` via the `postMessage`
-> transfer list, do **not** also embed a `Uint8Array` view of it in the
-> structured-cloned `data` payload — the clone gets a detached buffer. Send
-> metadata in `data`, the raw buffer in `transfer`, and reassemble on the main
-> thread.
-
-### 7.4 From the MUI Test Harness
-
-`www/src/TestHarness.tsx` is a throwaway MUI UI that validates the engine
-end-to-end: load a FASTA, fetch a slice, apply a mutation/insertion/delete,
-refetch, and visually confirm the bytes changed. It renders slices as plain
-colorized text (no Canvas/WebGL) — the goal is correctness, not performance.
-The sliding-window viewport rendering it demonstrates is the pattern the
-production Canvas renderer will build on.
+1. `EngineWorker` lazily and idempotently initializes the WASM module and
+   constructs a single `MsaEngine` instance.
+2. Mutating methods forward directly to `MsaEngine` and return
+   `Promise<DataModificationResult>`; thrown `StructuredEngineError` objects
+   propagate across Comlink and are narrowed on the main thread via
+   `EngineErrorUtil.isStructuredEngineError()`.
+3. `viewport()` and `translate()` slice visible columns from the engine's
+   full-row buffers and optionally attach `codon_overlay` bytes.
+4. `EditorWorkerService.realign()` runs standalone `align_fasta()` inside an
+   ephemeral `AlignerWorker` so alignment can be cancelled without blocking or
+   corrupting `EngineWorker`, then commits via `applyAlignedFasta(fasta, startRevision)`.
 
 ---
 
 ## 8. How the Engine Fits the Architecture
 
-```
-[ React UI & Scroll States ]
-           │ postMessage (request)
+```text
+[ React UI (SequenceEditor) ]
+           │ queued Comlink commands
            ▼
-   [ Web Worker ] ──owns──► [ Rust WASM Engine ]
-                                  │
-                                  ▼ (viewport bytes, copied/transferred)
-                          [ SharedArrayBuffer / Uint8Array ]
-                                  │
-                                  ▼
-                          [ Canvas Render Loop (rAF) ]
+[ EditorWorkerService ] ──spawns──► [ AlignerWorker (ephemeral MAFFT) ]
+           │ Comlink proxy
+           ▼
+   [ EngineWorker ] ──owns──► [ Rust WASM Engine (MsaEngine) ]
+           │
+           ▼ (Uint8Array slices + DataModificationResult)
+  [ 2D Canvas Render Loop ]
 ```
 
 - **Rust/WASM (the engine)** — the brain: matrix, mutation math, parsing,
-  history.
-- **Web Worker (the bridge)** — owns the WASM instance, runs all engine calls
-  off the main thread so parsing/mutation/viewport extraction never block the UI
-  or the render loop.
-- **React (the shell)** — high-level UI state; never touches WASM directly.
-- **Canvas (the viewport)** — a 2D `<canvas>` renderer that reads raw bytes
-  produced by the engine (relayed through the worker) and paints the visible
-  window each frame. This mirrors the sliding-window viewport approach used in
-  the test harness and is deliberately preferred over a WebGL pipeline for
-  long-term maintainability.
-
-The engine is deliberately decoupled from all of this. It exposes a synchronous,
-windowed, mutation-oriented API; the worker and UI layers decide how to schedule
-and render.
+  translation, codon overlay, search, MAFFT alignment, and history.
+- **Web Workers (`EngineWorker` & `AlignerWorker`)** — own WASM instances off
+  the main thread so parsing, mutations, search, translation, and alignment
+  never block the UI or render loop.
+- **`EditorWorkerService`** — serializes commands, handles cancellation, and
+  surfaces `StructuredEngineError` messages to the store.
+- **React + 2D Canvas (`SequenceEditor`)** — high-level UI state, selection,
+  keyboard shortcuts, and virtualized canvas rendering.
 
 ---
 
 ## 9. Performance Characteristics
 
-- **Viewport extraction** is O(visible cells) and reuses a pre-allocated buffer
-  (no per-scroll allocation).
+- **Viewport extraction** reuses a pre-allocated buffer (avoiding per-scroll
+  allocations) and returns clamped full rows for fast typed-array slicing in
+  `EngineWorker`.
 - **Substitutions** are O(changed cells) and record O(changed cells) undo data.
 - **Structural edits** record compact O(affected rows/cells) deltas or O(1)
   pointer swaps (`ReplaceMatrix`, `DeletedRow`, `PrependedSequences`), bounded by
   `max_undo_depth` (`2000`) and `max_history_bytes` (`256 MiB`).
-- **Zero-copy path:** `update_viewport` + `sabView.set()` gives near-zero
-  bridge-back latency (a single typed-array memcpy into shared memory), versus
-  ~0.28ms for the `buffer.slice` + transfer path.
-- Typical measured timings (3×12 slice): engine ~0.04ms, bridge out ~0.005ms,
-  bridge back ~0.8ms, render ~26ms (dominated by the double-rAF frame wait).
+- **Translation & codon overlay** are lazily computed per active reading frame
+  and cached until the matrix or reading frame changes.
 
 ---
 
-## 10. Current Status & Roadmap
-
-The engine currently implements the core data layer and mutation/history
-capabilities. The surrounding consumer layers (worker bridge, test harness) are
-implemented in `www/` and are described in the companion documents.
+## 10. Current Status
 
 | Area | Status |
 | ------ | -------- |
-| Core data structures & memory layout | ✅ Done (`MsaEngine`, viewport buffer) |
-| WASM boundary API | ✅ Done (`load_fasta`, `update_viewport`, `update_viewport_into`, metadata getters) |
-| Mutation core | ✅ Done (`mutate_base`, `insert_at_subset`, `delete_at_subset`, `delete_column`, `delete_rows`, `move_horizontal`, `move_rows_relative`, `move_rows_grouped`, `move_rows_to_top`, `move_rows_to_bottom`, `move_rows_up`, `move_rows_down`) with IUPAC/gap validation and typed `EditError` results |
-| Undo/Redo | ✅ Done (9 compact `UndoCommand` variants + bounded `VecDeque` depth/byte eviction) |
-| Web Worker bridge | ✅ Done (in `www/`, consumes the engine) |
-| MUI test harness | ✅ Done (in `www/`, consumes the engine) |
-| Canvas renderer | ⏳ Planned (2D `<canvas>` sliding-window viewport, in `www/`) |
-| Translation layer | ⏳ Not yet implemented in the engine |
+| Modular Rust engine (`src/lib.rs` + root primitives + domain modules) | ✅ Done |
+| Core data structures & memory layout (`MsaEngine`, reusable viewport buffer) | ✅ Done |
+| WASM boundary API & Tsify wire types (`DataModificationResult`, `StructuredEngineError`, `ErrorContext`, `InvalidCharacterContext`) | ✅ Done |
+| Mutation core (`mutate_base`, `insert_at_subset`, `delete_at_subset`, `delete_column`, `delete_rows`, `move_horizontal`, `move_rows_*`) | ✅ Done |
+| Undo/Redo (9 compact `UndoCommand` variants + bounded `VecDeque` depth/byte eviction) | ✅ Done |
+| FASTA import/export (atomic validation, gapped & ungapped export) | ✅ Done |
+| MAFFT FFT-NS-1 alignment (`realign`, `align_fasta`, `apply_aligned_fasta`) | ✅ Done |
+| Amino-acid translation & codon overlay (`translate`, `codon_overlay`, 1-based reading frames) | ✅ Done |
+| Search (nucleotides, cached amino acids, UTF-8 record names) | ✅ Done |
+| Comlink Web Worker bridge (`EngineWorker`, `AlignerWorker`, `EditorWorkerService`) & 2D Canvas renderer | ✅ Done (in `frontend/`) |
 | Sequence search | ⏳ Not yet implemented in the engine |
 
 The engine covers the core data, mutation, and history layers. The worker bridge

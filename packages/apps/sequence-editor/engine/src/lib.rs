@@ -212,11 +212,7 @@ impl MsaEngine {
 
     /// Update the maximum undo depth and evicting the oldest undo entries if exceeded.
     pub fn set_max_undo_depth(&mut self, max_depth: usize) {
-        self.max_undo_depth = max_depth;
-        while self.undo_stack.len() > self.max_undo_depth {
-            self.undo_stack.pop_front();
-        }
-        UndoCommand::recompute_history_bytes(self);
+        history::set_max_undo_depth(self, max_depth);
     }
 
     /// Configured maximum estimated heap byte budget for undo/redo history.
@@ -226,16 +222,7 @@ impl MsaEngine {
 
     /// Update the maximum history byte size and evicting the oldest entries if exceeded.
     pub fn set_max_history_bytes(&mut self, max_bytes: usize) {
-        self.max_history_bytes = max_bytes;
-        UndoCommand::recompute_history_bytes(self);
-        while !self.undo_stack.is_empty() && self.history_bytes > self.max_history_bytes {
-            self.undo_stack.pop_front();
-            UndoCommand::recompute_history_bytes(self);
-        }
-        while !self.redo_stack.is_empty() && self.history_bytes > self.max_history_bytes {
-            self.redo_stack.pop_front();
-            UndoCommand::recompute_history_bytes(self);
-        }
+        history::set_max_history_bytes(self, max_bytes);
     }
 
     /// Parse FASTA content and prepend the parsed sequences in order ahead

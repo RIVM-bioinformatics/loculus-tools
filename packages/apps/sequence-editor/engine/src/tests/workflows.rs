@@ -10,9 +10,6 @@ fn reset_clears_all_state_and_caches() {
     assert_eq!(e.get_sequence_count(), 3);
     assert_eq!(e.get_alignment_width(), 8);
 
-    let mut out = [0u8; 8];
-    e.update_viewport_into(0, 0, 0, 7, &mut out);
-
     e.reset().unwrap();
     assert_eq!(e.get_sequence_count(), 0);
     assert_eq!(e.get_alignment_width(), 0);

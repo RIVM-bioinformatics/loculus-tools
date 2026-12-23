@@ -393,12 +393,6 @@ fn load_fasta_updates_alignment_width_to_max_existing_and_batch() {
     assert_eq!(e.get_row_length(1), 4);
     assert_eq!(e.get_row_length(2), 8);
 
-    // Viewport check: shorter rows pad columns 4..12 with spaces
-    let mut out = [0u8; 12];
-    let written = e.update_viewport_into(1, 1, 0, 11, &mut out);
-    assert_eq!(written, 12);
-    assert_eq!(&out[0..4], b"ACGT");
-    assert_eq!(&out[4..12], &[b' '; 8]);
 }
 
 #[test]

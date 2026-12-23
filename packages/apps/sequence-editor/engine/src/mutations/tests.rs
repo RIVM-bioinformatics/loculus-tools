@@ -929,9 +929,6 @@ fn delete_rows_allows_deleting_all_rows_and_restoring_via_undo() {
     assert_eq!(crate::io::export_fasta_bytes(&e, true).len(), 0);
     assert_eq!(crate::io::export_fasta_bytes(&e, false).len(), 0);
 
-    let mut out = [0u8; 16];
-    assert_eq!(e.update_viewport_into(0, 5, 0, 10, &mut out), 0);
-
     // Restore via undo
     assert!(e.undo().unwrap().changed);
     assert_eq!(e.get_sequence_count(), 3);

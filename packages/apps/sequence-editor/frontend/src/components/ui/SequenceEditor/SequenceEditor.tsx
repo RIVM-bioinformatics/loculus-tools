@@ -213,6 +213,7 @@ export const SequenceEditor = () => {
   };
 
   const onBeforeReadingViewChange = useCallback(() => {
+    sequenceEditorStore.getState().setSearchQuery('');
     if (!SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selectionSubject.data)) {
       return;
     }

@@ -10,6 +10,7 @@ mod tests;
 const MAX_SEARCH_RESULTS: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MatrixType {
     Nucleotide,
     AminoAcid,
@@ -58,6 +59,7 @@ impl SearchResult {
         let take = other.positions.len().min(remaining);
         self.positions
             .extend(other.positions.into_iter().take(take));
+        self.num_matches = self.positions.len();
     }
 }
 
@@ -183,25 +185,6 @@ impl MsaEngine {
             result.append(record_name_result, MAX_SEARCH_RESULTS);
         }
         Ok(result)
-    }
-}
-
-#[cfg(test)]
-impl MsaEngine {
-    fn search_nucleotide(&self, query: &str) -> SearchResult {
-        if self.nucleotide_sequences.is_empty() || !is_valid_query(query, is_iupac) {
-            return SearchResult::empty(query);
-        }
-        sliding_window_search(&self.nucleotide_sequences, query, MatrixType::Nucleotide)
-    }
-
-    fn search_all(&self, query: &str, check_record_names: bool) -> SearchResult {
-        let mut result = self.search_nucleotide(query);
-        if check_record_names && is_valid_record_name_query(query) {
-            result.append(self.search_record_names(query), MAX_SEARCH_RESULTS);
-        }
-        result.num_matches = result.positions.len();
-        result
     }
 }
 

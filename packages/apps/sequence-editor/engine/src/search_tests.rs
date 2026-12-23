@@ -194,13 +194,15 @@ fn search_record_names_rejects_newlines_and_null_bytes() {
     assert!(null_result.positions.is_empty());
 }
 
-// Tests for the search_all
+// Orchestrated search tests
 
 #[test]
-fn search_all_empty_query_returns_empty_result() {
-    let engine = engine_with_sample();
+fn orchestrated_search_empty_query_returns_empty_result() {
+    let mut engine = engine_with_sample();
 
-    let result = engine.search_all("", true);
+    let result = engine
+        .orchestrate_search("", ReadingMode::Nucleotides, 1)
+        .expect("search succeeds");
     assert_eq!(result.query, "");
     assert_eq!(result.num_matches, 0);
     assert!(!result.truncated);
@@ -208,28 +210,71 @@ fn search_all_empty_query_returns_empty_result() {
 }
 
 #[test]
-fn search_all_combines_nucleotide_and_record_name_matches() {
-    let engine = engine_with_sample(); // names: "seq1 ...", "seq2", "seq3 ..."; seqs: "ATGC...", "ATGC...", "ATGC..."
+fn orchestrated_search_includes_record_name_matches() {
+    let mut engine = engine_with_sample();
 
-    // Check with check_record_names = true: should find record names
-    let with_names = engine.search_all("seq", true);
-    assert_eq!(with_names.num_matches, 3);
-    assert_eq!(with_names.positions.len(), 3);
+    let result = engine
+        .orchestrate_search("seq", ReadingMode::Nucleotides, 1)
+        .expect("search succeeds");
+    assert_eq!(result.num_matches, 3);
+    assert_eq!(result.positions.len(), 3);
     assert!(
-        with_names
+        result
             .positions
             .iter()
             .all(|m| m.matrix_type == MatrixType::RecordName)
     );
-
-    // Check with check_record_names = false: should not find record names
-    let without_names = engine.search_all("seq", false);
-    assert_eq!(without_names.num_matches, 0);
-    assert!(without_names.positions.is_empty());
 }
 
 #[test]
-fn search_all_truncates_at_max_limit_across_sources() {
+fn orchestrated_search_finds_nucleotides_and_respects_reading_mode() {
+    let mut engine = engine_with_sample();
+
+    for reading_mode in [
+        ReadingMode::Nucleotides,
+        ReadingMode::NucleotidesPlusAminoacids,
+    ] {
+        let result = engine
+            .orchestrate_search("ATGC", reading_mode, 1)
+            .expect("search succeeds");
+
+        assert_eq!(result.num_matches, 3);
+        assert_eq!(
+            result
+                .positions
+                .iter()
+                .map(|hit| (hit.row, hit.col, hit.matrix_type))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, 0, MatrixType::Nucleotide),
+                (0, 4, MatrixType::Nucleotide),
+                (2, 0, MatrixType::Nucleotide),
+            ]
+        );
+    }
+}
+
+#[test]
+fn orchestrated_search_finds_amino_acids_in_both_amino_acid_modes() {
+    let mut engine = engine_with_sample();
+
+    for reading_mode in [ReadingMode::AminoAcid, ReadingMode::AminoAcidsCondensed] {
+        let result = engine
+            .orchestrate_search("M", reading_mode, 1)
+            .expect("search succeeds");
+
+        assert_eq!(result.num_matches, 3);
+        assert!(
+            result
+                .positions
+                .iter()
+                .all(|hit| hit.matrix_type == MatrixType::AminoAcid)
+        );
+    }
+}
+
+#[test]
+fn orchestrated_search_truncates_at_max_limit_across_sources() {
     let mut engine = MsaEngine::new();
     let mut fasta = String::new();
     // 6,000 records named "a_rec_...", each with sequence "ATGC".
@@ -242,7 +287,9 @@ fn search_all_truncates_at_max_limit_across_sources() {
     }
     engine.load_fasta(&fasta).expect("valid FASTA");
 
-    let result = engine.search_all("A", true);
+    let result = engine
+        .orchestrate_search("A", ReadingMode::Nucleotides, 1)
+        .expect("search succeeds");
     assert_eq!(result.num_matches, MAX_SEARCH_RESULTS);
     assert!(result.truncated);
     assert_eq!(result.positions.len(), MAX_SEARCH_RESULTS);
@@ -262,12 +309,28 @@ fn search_all_truncates_at_max_limit_across_sources() {
     assert_eq!(record_name_count, 4_000);
 }
 
-// Rest of the search tests
+#[test]
+fn matrix_type_serializes_with_snake_case_names() {
+    assert_eq!(
+        serde_json::to_value(MatrixType::Nucleotide).expect("serializes"),
+        serde_json::json!("nucleotide")
+    );
+    assert_eq!(
+        serde_json::to_value(MatrixType::AminoAcid).expect("serializes"),
+        serde_json::json!("amino_acid")
+    );
+    assert_eq!(
+        serde_json::to_value(MatrixType::RecordName).expect("serializes"),
+        serde_json::json!("record_name")
+    );
+}
 
 #[test]
-fn nucleotide_search_accepts_lowercase_queries() {
-    let engine = engine_with_sample();
-    let result = engine.search_nucleotide("atgc");
+fn orchestrated_search_accepts_lowercase_nucleotide_queries() {
+    let mut engine = engine_with_sample();
+    let result = engine
+        .orchestrate_search("atgc", ReadingMode::Nucleotides, 1)
+        .expect("search succeeds");
 
     assert_eq!(result.query, "atgc");
     assert_eq!(result.num_matches, 3);

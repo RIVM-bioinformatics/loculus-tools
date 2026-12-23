@@ -54,10 +54,6 @@ pub use search::search;
 
 use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
 use history::UndoCommand;
-use alphabets::{is_amino, is_gap, is_iupac, translate_codon, translate};
-// use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};
-// use search_algorithms::{MAX_SEARCH_RESULTS, Match, MatrixType, SearchResult, naive_search};
-use serde::Serialize;
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 

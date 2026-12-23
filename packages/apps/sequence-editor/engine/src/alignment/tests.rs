@@ -1,5 +1,6 @@
 //! Unit tests for MAFFT re-alignment, standalone align_fasta, and apply_aligned_fasta.
 
+use crate::constants::{MAX_ALIGNMENT_SEQUENCES, MAX_ALIGNMENT_TOTAL_RESIDUES};
 use crate::MsaEngine;
 
 #[test]
@@ -418,10 +419,10 @@ fn realign_strips_existing_gaps_for_progressive_alignment() {
 
 #[test]
 fn realign_rejects_input_exceeding_max_sequences() {
-    let names: Vec<String> = (0..=crate::MAX_ALIGNMENT_SEQUENCES)
+    let names: Vec<String> = (0..=MAX_ALIGNMENT_SEQUENCES)
         .map(|i| format!("seq_{i}"))
         .collect();
-    let sequences: Vec<Vec<u8>> = (0..=crate::MAX_ALIGNMENT_SEQUENCES)
+    let sequences: Vec<Vec<u8>> = (0..=MAX_ALIGNMENT_SEQUENCES)
         .map(|_| b"ACGT".to_vec())
         .collect();
 
@@ -436,8 +437,8 @@ fn realign_rejects_input_exceeding_max_sequences() {
 fn realign_rejects_input_exceeding_max_residues() {
     let names = vec!["seq1".to_string(), "seq2".to_string()];
     let sequences = vec![
-        vec![b'A'; crate::MAX_ALIGNMENT_TOTAL_RESIDUES / 2 + 10],
-        vec![b'A'; crate::MAX_ALIGNMENT_TOTAL_RESIDUES / 2 + 10],
+        vec![b'A'; MAX_ALIGNMENT_TOTAL_RESIDUES / 2 + 10],
+        vec![b'A'; MAX_ALIGNMENT_TOTAL_RESIDUES / 2 + 10],
     ];
 
     let res = crate::run_mafft_alignment(&names, &sequences);

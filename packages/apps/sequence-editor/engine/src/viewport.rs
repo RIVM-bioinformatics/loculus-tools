@@ -1,7 +1,7 @@
 //! viewport related functionalities for the sequence editor
 
 
-use crate::alphabets
+use crate::alphabets;
 use crate::{MsaEngine, StructuredEngineError};
 use crate::constants::MAX_VIEWPORT_BYTES;
 

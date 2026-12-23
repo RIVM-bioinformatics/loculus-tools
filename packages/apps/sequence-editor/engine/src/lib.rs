@@ -52,11 +52,7 @@ pub use mutations::MoveDirection;
 pub use alignment::run_mafft_alignment;
 pub use search::search;
 
-use constants::{
-  MAX_VIEWPORT_BYTES,
-  DEFAULT_MAX_HISTORY_BYTES, 
-  DEFAULT_MAX_UNDO_DEPTH
-};
+use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
 use history::UndoCommand;
 use alphabets::{is_amino, is_gap, is_iupac, translate_codon, translate};
 // use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};

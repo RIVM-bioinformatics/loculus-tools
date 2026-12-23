@@ -182,8 +182,9 @@ describe('EngineWorker', () => {
     wasmMocks.engine.get_sequence_count.mockReturnValue(2);
     wasmMocks.engine.undo_depth.mockReturnValue(3);
     wasmMocks.engine.redo_depth.mockReturnValue(1);
-    wasmMocks.engine.redo.mockReturnValue(true);
-    wasmMocks.engine.undo.mockReturnValue(true);
+    wasmMocks.engine.redo.mockReturnValue({ changed: true, revision: 2 });
+    wasmMocks.engine.reset.mockReturnValue({ changed: true, revision: 3 });
+    wasmMocks.engine.undo.mockReturnValue({ changed: true, revision: 1 });
     wasmMocks.engine.search.mockReturnValue({
       num_matches: 1,
       positions: [{ col: 2, matrix_type: 'nucleotide', row: 1 }],
@@ -244,40 +245,36 @@ describe('EngineWorker', () => {
     await expect(worker.meta()).rejects.toThrow('Engine failed to initialize');
   });
 
-  it.each(revisionOperations)('forwards $name and reports a changed revision', async ({ invoke, method }) => {
-    wasmMocks.engine.get_revision
-      .mockReturnValueOnce(4)
-      .mockReturnValueOnce(5);
+  it.each(revisionOperations)('forwards $name and returns the engine DataModificationResult', async ({ invoke, method }) => {
+    const result = { changed: true, revision: 5 };
+    method.mockReturnValueOnce(result);
 
-    await expect(invoke(new EngineWorker())).resolves.toBe(true);
+    await expect(invoke(new EngineWorker())).resolves.toEqual(result);
 
     expect(method).toHaveBeenCalledOnce();
-    expect(wasmMocks.engine.get_revision).toHaveBeenCalledTimes(2);
   });
 
-  it('returns false when a revision-tracked operation makes no change', async () => {
-    wasmMocks.engine.get_revision.mockReturnValue(4);
+  it('returns an unchanged DataModificationResult when an operation makes no change', async () => {
+    wasmMocks.engine.load_fasta.mockReturnValueOnce({ changed: false, revision: 4 });
 
-    await expect(new EngineWorker().load('>a\nACGT')).resolves.toBe(false);
+    await expect(new EngineWorker().load('>a\nACGT')).resolves.toEqual({ changed: false, revision: 4 });
   });
 
   it('converts row and column indexes to unsigned typed arrays and bases to code points', async () => {
     const worker = new EngineWorker();
-    wasmMocks.engine.get_revision
-      .mockReturnValueOnce(0)
-      .mockReturnValueOnce(1);
+    wasmMocks.engine.move_horizontal.mockReturnValueOnce({ changed: true, revision: 1 });
 
-    await worker.moveHorizontal([1, 3], [2, 4], MoveDirection.Left);
+    await expect(worker.moveHorizontal([1, 3], [2, 4], MoveDirection.Left))
+      .resolves.toEqual({ changed: true, revision: 1 });
     expect(wasmMocks.engine.move_horizontal).toHaveBeenCalledWith(
       Uint32Array.from([1, 3]),
       Uint32Array.from([2, 4]),
       MoveDirection.Left,
     );
 
-    wasmMocks.engine.get_revision
-      .mockReturnValueOnce(1)
-      .mockReturnValueOnce(2);
-    await worker.mutate([1], [2], 'G');
+    wasmMocks.engine.mutate_base.mockReturnValueOnce({ changed: true, revision: 2 });
+    await expect(worker.mutate([1], [2], 'G'))
+      .resolves.toEqual({ changed: true, revision: 2 });
     expect(wasmMocks.engine.mutate_base).toHaveBeenCalledWith(
       Uint32Array.from([1]),
       Uint32Array.from([2]),
@@ -291,19 +288,19 @@ describe('EngineWorker', () => {
     ['relative', { delta: -2, mode: 'relative' }, wasmMocks.engine.move_rows_relative],
     ['grouped', { mode: 'grouped', targetRow: 4 }, wasmMocks.engine.move_rows_grouped],
   ] as const)('dispatches row movement mode %s', async (_mode, options, method) => {
-    wasmMocks.engine.get_revision
-      .mockReturnValueOnce(1)
-      .mockReturnValueOnce(2);
+    const result = { changed: true, revision: 2 };
+    method.mockReturnValueOnce(result);
 
-    await expect(new EngineWorker().moveRows([1, 2], options)).resolves.toBe(true);
+    await expect(new EngineWorker().moveRows([1, 2], options)).resolves.toEqual(result);
 
     expect(method).toHaveBeenCalledOnce();
   });
 
-  it('returns false for an unsupported row movement mode', async () => {
+  it('returns an unchanged DataModificationResult for an unsupported row movement mode', async () => {
+    wasmMocks.engine.get_revision.mockReturnValueOnce(6);
+
     await expect(new EngineWorker().moveRows([1], { mode: 'unsupported' } as never))
-      .resolves.toBe(false);
-    expect(wasmMocks.init).not.toHaveBeenCalled();
+      .resolves.toEqual({ changed: false, revision: 6 });
   });
 
   it('exports engine bytes as gapped and ungapped FASTA text', async () => {
@@ -332,9 +329,9 @@ describe('EngineWorker', () => {
       query: 'G',
       truncated: false,
     });
-    await expect(worker.undo()).resolves.toBe(true);
-    await expect(worker.redo()).resolves.toBe(true);
-    await expect(worker.reset()).resolves.toBeUndefined();
+    await expect(worker.undo()).resolves.toEqual({ changed: true, revision: 1 });
+    await expect(worker.redo()).resolves.toEqual({ changed: true, revision: 2 });
+    await expect(worker.reset()).resolves.toEqual({ changed: true, revision: 3 });
     expect(wasmMocks.engine.search).toHaveBeenCalledWith('G', true);
     expect(wasmMocks.engine.reset).toHaveBeenCalledOnce();
   });

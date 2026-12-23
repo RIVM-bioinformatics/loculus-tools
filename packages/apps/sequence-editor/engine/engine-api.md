@@ -14,52 +14,64 @@ what arguments they take, what they return, and how to use them correctly.
 
 ## 1. How You Talk to the Engine
 
-You never call the Rust/WASM functions directly. The engine lives inside a
-**Web Worker** (so parsing, mutations, and undo never block the UI thread), and
-you interact with it through a single React hook:
+You never call the Rust/WASM functions directly from React components. The
+engine lives inside `EngineWorker` (a Web Worker wrapped with Comlink so
+parsing, mutations, translation, search, and undo never block the UI thread),
+and frontend code interacts with it through the singleton `EditorWorkerService`
+resolved from `tsyringe`:
 
 ```ts
-import { useEngineWorker } from "./engine/useEngineWorker";
+import { container } from 'tsyringe';
+import { EditorWorkerService } from '../../../classes/services/EditorWorkerService';
 
-function MyComponent() {
-  const engine = useEngineWorker();
-  // engine.load(...), engine.viewport(...), engine.mutate(...), ...
+const editorService = container.resolve(EditorWorkerService);
+// editorService.initialize(), editorService.loadFasta(...), editorService.viewport(...), editorService.mutate(...), ...
+```
+
+Every method is **asynchronous**, serialized through `EditorWorkerService`'s
+command queue, and supports an optional `AbortSignal`. Mutating commands return
+a Tsify-generated `DataModificationResult`:
+
+```ts
+export interface DataModificationResult {
+  /** Whether the call changed engine data, i.e. the `revision` advanced. */
+  changed: boolean;
+  /** Engine revision after the call. */
+  revision: number;
 }
 ```
 
-The hook returns an `EngineClient` object. Every method is **asynchronous** and
-returns a `Promise`. The hook handles all the `postMessage` plumbing, request
-correlation, and error propagation for you — you just `await` the calls.
+### The `EngineWorkerApi` shape
 
-### The `EngineClient` shape
+Wire types (`DataModificationResult`, `StructuredEngineError`, `ErrorContext`,
+`InvalidCharacterContext`) are generated from Rust via `tsify` into
+`@rivm-loculus-tools/sequence-editor-wasm` and re-exported from
+`frontend/src/models/editor.models.ts`.
 
 ```ts
-interface EngineClient {
-  // State
-  ready: boolean;                 // true once the WASM engine is initialized
-  error: string | null;           // last error surfaced by the worker
-  lastTimingRef: React.MutableRefObject<CallTiming | null>; // sync timing ref
-
-  // Operations
-  load: (fasta: string) => Promise<boolean>;
-  reset: () => Promise<void>;
-  viewport: (r: ViewportRequest) => Promise<ViewportResult & { bytes: Uint8Array }>;
-  mutate: (rows: number[], columns: number[], base: string) => Promise<boolean>;
-  insert: (rows: number[], col: number) => Promise<boolean>;
-  delete: (rows: number[], col: number) => Promise<boolean>;
-  deleteColumn: (col: number) => Promise<boolean>;
-  deleteRows: (rows: number[]) => Promise<boolean>;
-  moveHorizontal: (rows: number[], cols: number[], direction: "Left" | "Right") => Promise<boolean>;
-  moveRows: (rows: number[], options: MoveRowsOptions) => Promise<boolean>;
-  moveRowsRelative: (rows: number[], delta: number) => Promise<boolean>;
-  moveRowsGrouped: (rows: number[], targetRow: number) => Promise<boolean>;
-  moveRowsToTop: (rows: number[]) => Promise<boolean>;
-  moveRowsToBottom: (rows: number[]) => Promise<boolean>;
-  moveRowsUp: (rows: number[]) => Promise<boolean>;
-  moveRowsDown: (rows: number[]) => Promise<boolean>;
-  applyAlignedFasta: (fasta: string, expectedRevision?: number) => Promise<boolean>;
-  undo: () => Promise<boolean>;
-  redo: () => Promise<boolean>;
+interface EngineWorkerApi {
+  initialize: () => Promise<void>;
+  load: (fastaContent: string) => Promise<DataModificationResult>;
+  reset: () => Promise<DataModificationResult>;
+  viewport: (bounds: ViewportBounds, overlayReadingFrame?: number) => Promise<EngineViewportResult>;
+  translate: (bounds: ViewportBounds, readingFrame: number) => Promise<EngineViewportResult>;
+  search: (query: string, checkRecordNames: boolean) => Promise<EngineSearchResult>;
+  mutate: (rows: number[], columns: number[], base: string) => Promise<DataModificationResult>;
+  insert: (rows: number[], column: number) => Promise<DataModificationResult>;
+  delete: (rows: number[], column: number) => Promise<DataModificationResult>;
+  deleteColumn: (column: number) => Promise<DataModificationResult>;
+  deleteRows: (rows: number[]) => Promise<DataModificationResult>;
+  moveHorizontal: (rows: number[], columns: number[], direction: MoveDirection) => Promise<DataModificationResult>;
+  moveRows: (rows: number[], options: MoveRowsOptions) => Promise<DataModificationResult>;
+  moveRowsRelative: (rows: number[], delta: number) => Promise<DataModificationResult>;
+  moveRowsGrouped: (rows: number[], targetRow: number) => Promise<DataModificationResult>;
+  moveRowsToTop: (rows: number[]) => Promise<DataModificationResult>;
+  moveRowsToBottom: (rows: number[]) => Promise<DataModificationResult>;
+  moveRowsUp: (rows: number[]) => Promise<DataModificationResult>;
+  moveRowsDown: (rows: number[]) => Promise<DataModificationResult>;
+  applyAlignedFasta: (fasta: string, expectedRevision?: number) => Promise<DataModificationResult>;
+  undo: () => Promise<DataModificationResult>;
+  redo: () => Promise<DataModificationResult>;
   meta: () => Promise<EngineMeta>;
   name: (row: number) => Promise<string>;
   exportGappedFasta: () => Promise<string>;
@@ -67,64 +79,51 @@ interface EngineClient {
 }
 ```
 
-> **Important:** Call `useEngineWorker()` **once** and pass the returned object
-> down as a prop. Calling the hook multiple times spawns multiple independent
-> workers, each with its own (empty) engine — data loaded in one will not be
-> visible in another.
+> **Note:** On `EditorWorkerService`, `load` is exposed as `loadFasta`, `meta`
+> as `getMetaData`, `moveHorizontal` accepts `EDITOR_DIRECTION`, and `realign`
+> / `cancelRealign` orchestrate off-thread MAFFT alignment in an ephemeral
+> `AlignerWorker`.
 
 ---
 
 ## 2. Lifecycle & State
 
-### `ready: boolean`
+### `initialize(): Promise<void>`
 
-`false` initially. Flips to `true` once the worker has instantiated the WASM
-module and constructed the engine. The worker self-initializes on startup, so
-`ready` becomes `true` shortly after the hook mounts — you do **not** need to
-send a command to trigger it.
+Idempotently instantiates the WASM module and constructs the `MsaEngine` inside
+`EngineWorker`. Safe to call multiple times; concurrent callers share a single
+initialization promise.
 
 ```ts
-if (!engine.ready) {
-  return <div>Loading engine…</div>;
-}
+await editorService.initialize();
 ```
 
-### `reset(): Promise<void>`
+### `reset(): Promise<DataModificationResult>`
 
 Resets the engine to its initial empty state, clearing all sequences, names,
-matrix width, viewport buffer, amino-acid translations, and undo/redo stacks.
+matrix width, viewport buffer, reading frame, amino-acid translations, codon
+overlay cache, and undo/redo stacks. Advances `revision` and resolves with
+`{ changed: true, revision }`.
 
 ```ts
-await engine.reset();
+const { changed, revision } = await editorService.reset();
 ```
-
-### `error: string | null`
-
-Set to the last error message surfaced by the worker (e.g. a WASM init failure
-or a worker crash). `null` when there is no error.
-
-### `lastTimingRef`
-
-Timing information for the most recent completed call (see [section 7](#7-timing--performance)). This is a
-synchronous ref — read it immediately after an `await` (useful in benchmark
-loops, where React state may not have flushed yet).
-
-> **Note:** There is intentionally no `lastTiming` React state. Updating state
-> on every worker response would cause re-render storms during benchmarks,
-> inflating latency measurements. Read `lastTimingRef.current` instead.
 
 ---
 
 ## 3. Loading Data
 
-### `load(fasta: string): Promise<boolean>`
+### `load(fasta: string): Promise<DataModificationResult>`
 
-Parses FASTA content into the engine and returns `true` if sequences were loaded
-(`false` for empty or whitespace-only no-op input).
+*(Exposed as `editorService.loadFasta(fasta, abortSignal?)`.)*
+
+Parses FASTA content into the engine and resolves with
+`DataModificationResult` (`changed: true` when sequences were loaded,
+`changed: false` for empty or whitespace-only no-op input).
 
 ```ts
-const changed = await engine.load(">seq1\nATGCATGC\n>seq2\nATGGTG-A");
-console.log(changed); // true
+const result = await editorService.loadFasta('>seq1\nATGCATGC\n>seq2\nATGGTG-A');
+console.log(result.changed, result.revision); // true, 1
 ```
 
 **Behavior to know:**
@@ -133,15 +132,16 @@ console.log(changed); // true
 - If the engine already contains state (sequences or undo/redo history), a
   compact `PrependedSequences` command is recorded before prepending, making the addition
   undoable via `undo()`. An initial load into a fresh or reset engine keeps
-  `undoDepth === 0` while advancing `revision`.
-- Calling `load` with empty or whitespace-only input is a no-op that returns `false`
-  without modifying `revision`, `redoDepth`, or the translation cache.
+  `undoDepth === 0` while advancing `revision` and clearing translation/overlay caches.
+- Calling `load` with empty or whitespace-only input is a no-op that returns
+  `{ changed: false, revision }` without modifying `revision`, `redoDepth`, or
+  the translation/codon-overlay caches.
 - The global alignment width updates to `max(existing_width, batch_width)`.
 - Sequence bytes are uppercased; internal whitespace is skipped; sequences may
   span multiple lines.
 - Sequence bodies accept only IUPAC nucleotides (`ACGTURYSWKMBDHVN`, either
-  case) and `-`. Any other character rejects the entire load with an
-  `EngineStructuredError` code of `InvalidAlphabet`. Its message and context
+  case) and `-`. Any other character rejects the entire load with a
+  `StructuredEngineError` code of `InvalidAlphabet`. Its message and context
   identify the sequence, invalid character, 1-based sequence position, and
   1-based input line. A rejected load preserves the existing data and history.
 - Sequence data before the first `>` header rejects with
@@ -181,27 +181,42 @@ range.
 const name = await engine.name(0); // e.g. "seq1"
 ```
 
-### `viewport(r): Promise<ViewportResult & { bytes: Uint8Array }>`
+### `viewport(bounds, overlayReadingFrame?): Promise<EngineViewportResult>`
 
-Fetches a windowed slice of the alignment. This is the **primary read path** for
-rendering — you never fetch the whole matrix, only the visible window.
+Fetches a windowed slice of the nucleotide alignment. When
+`overlayReadingFrame` (`1`, `2`, or `3`) is passed, the engine also computes
+(or reuses the cached) full-width codon overlay and attaches it as
+`aminoAcidCodonOverlay`.
 
 ```ts
-interface ViewportRequest {
+interface ViewportBounds {
   startRow: number;
   endRow: number;
   startCol: number;
   endCol: number;
 }
 
-interface ViewportResult {
-  rows: number;      // rows actually present in `bytes`
-  cols: number;      // columns per row
-  startRow: number;  // row index of the first row in the slice
-  startCol: number;  // column index of the first column in the slice
-  bytes: Uint8Array; // the raw slice data (row-major)
+interface EngineViewportResult {
+  aminoAcidCodonOverlay?: Uint8Array; // full row-major codon overlay when requested
+  rows: number;                       // rows actually present in `bytes`
+  cols: number;                       // columns per row
+  startRow: number;                   // row index of the first row in the slice
+  startCol: number;                   // column index of the first column in the slice
+  bytes: Uint8Array;                  // the raw slice data (row-major)
 }
 ```
+
+### `translate(bounds, readingFrame): Promise<EngineViewportResult>`
+
+Fetches a windowed slice of the condensed amino-acid translation for 1-based
+`readingFrame` (`1`, `2`, or `3`). Incomplete leading/trailing codons are
+marked `'X'`, and shorter rows are right-padded with ASCII space (`0x20`).
+
+### `search(query, checkRecordNames): Promise<EngineSearchResult>`
+
+Runs case-insensitive search across nucleotide sequences, the active cached
+amino-acid translation, and (when `checkRecordNames` is `true`) UTF-8 record
+names, capped at `10_000` matches (`truncated: true` when clipped).
 
 **Slice semantics:**
 
@@ -263,13 +278,16 @@ const ungappedFasta = await engine.exportUngappedFasta();
 
 ## 5. Editing Data
 
-All edit methods are **asynchronous** and resolve to a `boolean` indicating whether
-the engine state actually changed (`true` when applied, `false` for a no-op). After an applied edit, refetch the affected viewport to see the new state.
+All edit methods are **asynchronous** and resolve to a `DataModificationResult`
+(`{ changed: boolean; revision: number }`), where `changed` is `true` when the
+engine state actually changed and `false` for a no-op. After an applied edit
+(`result.changed`), refetch metadata and the affected viewport to see the new
+state.
 
 ### 5.0 Editing constraints (the ruleset)
 
 The engine enforces a fixed set of editing constraints. Any edit that violates
-one of them is rejected with an error code (see [section 9](#9-error-handling)) and **no rows are modified**
+one of them is rejected with an error code (see [section 8](#8-error-handling)) and **no rows are modified**
 (all-or-nothing). The rules are:
 
 1. **Delete only gaps.** You can only delete a `-` (dash) character. To delete
@@ -295,21 +313,21 @@ one of them is rejected with an error code (see [section 9](#9-error-handling)) 
 8. **`alignment_width` from the longest sequence.** The alignment width is set
    from the longest loaded sequence.
 
-### `mutate(rows: number[], columns: number[], base: string): Promise<boolean>`
+### `mutate(rows: number[], columns: number[], base: string): Promise<DataModificationResult>`
 
 Changes the base across a target shape defined by a subset of rows and columns. Rows and columns not listed are
 untouched.
 
 ```ts
-await engine.mutate([0, 1], [3], "G"); // set col 3 to 'G' on rows 0 and 1
-await engine.mutate([0, 1], [1, 2, 3], "N"); // set cols 1..=3 to 'N' on rows 0 and 1
+const result = await editorService.mutate([0, 1], [3], 'G'); // set col 3 to 'G' on rows 0 and 1
+await editorService.mutate([0, 1], [1, 2, 3], 'N'); // set cols 1..=3 to 'N' on rows 0 and 1
 ```
 
 - `rows` — array of row indices to change.
 - `columns` — array of column indices to change.
 - `base` — a single character (e.g. `"A"`, `"G"`, `"-"`). Only the first
-  character's code is used.
-- Out-of-range rows/columns and cells already equal to `base` are silently skipped; if no cell changes, resolves to `false` as a no-op.
+  character's code point is used.
+- Out-of-range rows/columns and cells already equal to `base` are silently skipped; if no cell changes, resolves with `changed: false` as a no-op.
 - The entire operation is recorded as a single compact `Substitutions` transaction in the undo stack.
 
 **Validation (Rule 3, [section 5](#50-editing-constraints-the-ruleset)):** The existing character at each target position must be
@@ -319,31 +337,33 @@ itself be an IUPAC nucleotide or a gap (`-`). If any target position contains a
 character that is neither, or `base` is neither, the promise rejects with error
 code `"MutateNotIupac"` and **no rows are modified** (all-or-nothing).
 
-### `insert(rows: number[], col: number): Promise<boolean>`
+### `insert(rows: number[], col: number): Promise<DataModificationResult>`
 
 Inserts a gap (`-`) at a single column on a **subset** of rows. The inserted
 character is always `-` — there is no `base` parameter. Target rows receive the
 gap at `col_idx`; **non-target rows have a `-` appended at the end** to keep
-matrix width consistent. The alignment width increases by 1. Returns `false`
-as a no-op if the matrix is empty or no valid in-bounds row indices are passed.
+matrix width consistent. The alignment width increases by 1. Returns
+`changed: false` as a no-op if the matrix is empty or no valid in-bounds row
+indices are passed.
 
 ```ts
-await engine.insert([0, 1], 2);
+await editorService.insert([0, 1], 2);
 // row 0,1 get '-' at col 2; all other rows get '-' appended at end
 ```
 
 - `rows` — array of row indices to receive the gap at `col_idx`.
 - `col` — the column index where the gap is inserted in target rows.
 
-### `delete(rows: number[], col: number): Promise<boolean>`
+### `delete(rows: number[], col: number): Promise<DataModificationResult>`
 
 Deletes a column on a **subset** of rows. Only the rows in `rows` are affected:
 the character at `col` is removed and a `-` is appended at the end to keep the
-row length unchanged. **Non-target rows are completely untouched.** Returns `false`
-as a no-op if no valid in-bounds target rows have a base at `col`.
+row length unchanged. **Non-target rows are completely untouched.** Returns
+`changed: false` as a no-op if no valid in-bounds target rows have a base at
+`col`.
 
 ```ts
-await engine.delete([0, 2], 1);
+await editorService.delete([0, 2], 1);
 ```
 
 **Validation (Rule 1, [section 5](#50-editing-constraints-the-ruleset)):** The character at `col` in every in-bounds target row must be
@@ -352,42 +372,42 @@ promise rejects with error code `"DeleteNotGap"` and **no rows are modified**
 (all-or-nothing). To delete an IUPAC character, first mutate it to `-` via
 `mutate()`, then call `delete()`.
 
-### `deleteColumn(col: number): Promise<boolean>`
+### `deleteColumn(col: number): Promise<DataModificationResult>`
 
 Deletes a column from **every** row, shrinking the alignment width by 1. This is
-the width-shrinking inverse of a full-column insert. Returns `false` if the
-matrix is empty or `col >= alignmentWidth`.
+the width-shrinking inverse of a full-column insert. Returns `changed: false`
+if the matrix is empty or `col >= alignmentWidth`.
 
 ```ts
-await engine.deleteColumn(4);
+await editorService.deleteColumn(4);
 ```
 
-### `deleteRows(rows: number[]): Promise<boolean>`
+### `deleteRows(rows: number[]): Promise<DataModificationResult>`
 
 Deletes the specified row indices from the matrix in a single atomic transaction.
 - Out-of-bounds indices are ignored.
-- Records a compact `DeletedRow` undo step if at least one row was removed (resolves `false` otherwise).
+- Records a compact `DeletedRow` undo step if at least one row was removed (resolves with `changed: false` otherwise).
 - Recomputes alignment width from remaining rows (or 0 if all rows were deleted).
 
 ```ts
-await engine.deleteRows([1, 3]);
+await editorService.deleteRows([1, 3]);
 ```
 
-### `moveHorizontal(rows: number[], cols: number[], direction: "Left" | "Right"): Promise<boolean>`
+### `moveHorizontal(rows: number[], cols: number[], direction: MoveDirection): Promise<DataModificationResult>`
 
 Moves a contiguous block of IUPAC characters horizontally by **1 position**
 across one or more rows. Each call moves exactly 1 position; issue multiple calls
 for multi-position moves.
 
 ```ts
-await engine.moveHorizontal([0], [2, 3, 4, 5], "Left");
+await editorService.moveHorizontal([0], [2, 3, 4, 5], EDITOR_DIRECTION.LEFT);
 // Row 0: "A-GCATGC" → "AGCAT-GC"
 ```
 
 - `rows` — row indices to operate on. Duplicate row indices are deduplicated.
 - `cols` — column indices forming the block to move. Non-contiguous indices are
   treated as the range `[min, max]`.
-- `direction` — `"Left"` or `"Right"`.
+- `direction` — `MoveDirection.Left` / `MoveDirection.Right` on `EngineWorkerApi` (`EDITOR_DIRECTION.LEFT` / `EDITOR_DIRECTION.RIGHT` on `EditorWorkerService`).
 
 **Validation (Rule 4, [section 5](#50-editing-constraints-the-ruleset)):** All characters in the selected block must be IUPAC
 nucleotides (not `-`). The adjacent position in the move direction must be a
@@ -395,7 +415,7 @@ gap (`-`). If either condition fails on any target row, the promise rejects with
 `"MoveNotIupac"` or `"MoveNoGapTarget"` and **no rows are modified**
 (all-or-nothing). A single compact `HorizontalMove` undo entry records the entire multi-row move.
 
-### `moveRows(rows: number[], options: MoveRowsOptions): Promise<boolean>`
+### `moveRows(rows: number[], options: MoveRowsOptions): Promise<DataModificationResult>`
 
 Standardized vertical move command supporting all reordering modes:
 - `{ mode: 'relative', delta: number }`: relative in-place shift.
@@ -403,60 +423,60 @@ Standardized vertical move command supporting all reordering modes:
 - `{ mode: 'top' }`: snap and group to row 0.
 - `{ mode: 'bottom' }`: snap and group to the bottom.
 
-### `moveRowsRelative(rows: number[], delta: number): Promise<boolean>`
+### `moveRowsRelative(rows: number[], delta: number): Promise<DataModificationResult>`
 
 Shifts each specified row by `delta` positions (`-` for up, `+` for down). Disjoint rows (e.g. `[1, 3, 8]` with delta `+1` -> `[2, 4, 9]`) preserve their spacing. Contiguous joined blocks (e.g. `[1, 2, 3]` with delta `+1` -> `[2, 3, 4]`) move together as a solid unit. Rows hitting alignment boundaries remain pinned while other unconstrained rows continue shifting.
 
-### `moveRowsUp(rows: number[]): Promise<boolean>`
+### `moveRowsUp(rows: number[]): Promise<DataModificationResult>`
 
 Convenience method calling `moveRowsRelative(rows, -1)`.
 
-### `moveRowsDown(rows: number[]): Promise<boolean>`
+### `moveRowsDown(rows: number[]): Promise<DataModificationResult>`
 
 Convenience method calling `moveRowsRelative(rows, 1)`.
 
-### `moveRowsGrouped(rows: number[], targetRow: number): Promise<boolean>`
+### `moveRowsGrouped(rows: number[], targetRow: number): Promise<DataModificationResult>`
 
 Moves the specified rows and groups them into a contiguous block starting at `targetRow`. The selected rows preserve their relative order within the group; surrounding unselected rows shift cleanly around the group.
 
 ```ts
-await engine.moveRowsGrouped([4, 5, 10], 6); // rows 4, 5, 10 move to 6, 7, 8
+await editorService.moveRowsGrouped([4, 5, 10], 6); // rows 4, 5, 10 move to 6, 7, 8
 ```
 
-### `moveRowsToTop(rows: number[]): Promise<boolean>`
+### `moveRowsToTop(rows: number[]): Promise<DataModificationResult>`
 
 Snaps the specified rows to the top (index `0`) as a contiguous group, preserving their relative internal order.
 
 ```ts
-await engine.moveRowsToTop([2, 4]); // rows 2 and 4 become rows 0 and 1
+await editorService.moveRowsToTop([2, 4]); // rows 2 and 4 become rows 0 and 1
 ```
 
-### `moveRowsToBottom(rows: number[]): Promise<boolean>`
+### `moveRowsToBottom(rows: number[]): Promise<DataModificationResult>`
 
 Snaps the specified rows to the bottom as a contiguous group, preserving their relative internal order.
 
 ```ts
-await engine.moveRowsToBottom([1, 3]); // rows 1 and 3 become the last rows
+await editorService.moveRowsToBottom([1, 3]); // rows 1 and 3 become the last rows
 ```
 
 ### `realign` and Sequence Alignment Workflow
 
 Sequence re-alignment uses MAFFT's fast progressive alignment (`AlignmentMode::FftNs2` with `ScoringModel::Dna` and `with_retree(1)` for FFT-NS-1). In the browser architecture, alignment is run **off-thread** in an ephemeral `AlignerWorker` to keep the UI and the primary `EngineWorker` responsive, and to allow cancellation at any time:
 
-1. `EditorWorkerService.realign(signal?: AbortSignal): CommandResultWithAbortSignal<boolean>` atomically captures `exportGappedFasta()` and `meta().revision` (`startRevision`) in a single queued `runCommand`.
+1. `EditorWorkerService.realign(signal?: AbortSignal): CommandResultWithAbortSignal<DataModificationResult>` atomically captures `exportGappedFasta()` and `meta().revision` (`startRevision`) in a single queued `runCommand`.
 2. It spins up an ephemeral `AlignerWorker` running `align_fasta(fasta)`. If cancelled, the worker can be terminated immediately without corrupting engine state.
 3. Upon completion, the result is committed via `applyAlignedFasta(alignedFasta, startRevision)`. If another mutation ran in the meantime, `"StaleRevision"` is raised.
 
 > **Note:** The underlying Rust engine also provides a synchronous `MsaEngine::realign()` method for native unit tests and non-worker environments. In frontend code, `EditorWorkerService.realign()` is the authoritative entry point.
 
-- Safe no-op if fewer than 2 sequences are loaded.
-- Enforces size limits (`MAX_ALIGNMENT_SEQUENCES = 1,000`, `MAX_ALIGNMENT_TOTAL_RESIDUES = 5,000,000`, and `MAX_ALIGNMENT_OUTPUT_CELLS = 500,000,000`), rejecting with an `EngineStructuredError` code of `InputTooLarge` if exceeded.
+- Safe no-op (`changed: false`) if fewer than 2 sequences are loaded.
+- Enforces size limits (`MAX_ALIGNMENT_SEQUENCES = 1,000`, `MAX_ALIGNMENT_TOTAL_RESIDUES = 5,000,000`, and `MAX_ALIGNMENT_OUTPUT_CELLS = 500,000,000`), rejecting with a `StructuredEngineError` code of `InputTooLarge` if exceeded.
 - Strips existing gaps prior to progressive alignment while preserving all-gap rows mid-edit as padded gap rows with length matching the new aligned width.
-- Requires at least 2 sequences containing non-gap nucleotide residues. Rejects with an `EngineStructuredError` code of `EmptySequence` without mutating the matrix or recording an undo entry if fewer than 2 sequences contain residues.
-- Captures a compact `ReplaceMatrix` swap so that the entire re-alignment can be reversed with `undo()` and re-applied with `redo()` (no-op if the resulting matrix is byte-for-byte identical).
-- Invalidates the amino-acid translation cache when the matrix changes.
+- Requires at least 2 sequences containing non-gap nucleotide residues. Rejects with a `StructuredEngineError` code of `EmptySequence` without mutating the matrix or recording an undo entry if fewer than 2 sequences contain residues.
+- Captures a compact `ReplaceMatrix` swap so that the entire re-alignment can be reversed with `undo()` and re-applied with `redo()` (`changed: false` if the resulting matrix is byte-for-byte identical).
+- Invalidates the amino-acid translation and codon-overlay caches when the matrix changes.
 
-### `applyAlignedFasta(fasta: string, expectedRevision?: number): Promise<boolean>`
+### `applyAlignedFasta(fasta: string, expectedRevision?: number): Promise<DataModificationResult>`
 
 Applies an externally aligned FASTA (e.g. calculated off-thread in an `AlignerWorker`) to the engine matrix.
 
@@ -469,150 +489,106 @@ await engine.applyAlignedFasta(alignedFasta, startRevision);
 - Validates that all aligned rows have uniform, equal row lengths.
 - Validates that sequence headers and row ordering strictly match the matrix.
 - Validates that ungapped nucleotide residue identities are strictly conserved across every sequence.
-- If the incoming matrix (`names`, `sequences`, and resulting `alignment_width`) is byte-for-byte identical to the current matrix, returns `false` as a no-op without recording a `ReplaceMatrix` undo entry, advancing `revision`, or clearing `aminoacid_sequences`.
-- Otherwise, records a `ReplaceMatrix` pointer swap so that the entire re-alignment can be reversed with `undo()` and re-applied with `redo()`, updates `alignment_width` and matrix sequences, increments `revision`, and invalidates the amino-acid translation cache.
+- If the incoming matrix (`names`, `sequences`, and resulting `alignment_width`) is byte-for-byte identical to the current matrix, resolves with `changed: false` as a no-op without recording a `ReplaceMatrix` undo entry, advancing `revision`, or clearing `aminoacid_sequences` / `codon_overlay`.
+- Otherwise, records a `ReplaceMatrix` pointer swap so that the entire re-alignment can be reversed with `undo()` and re-applied with `redo()`, updates `alignment_width` and matrix sequences, increments `revision`, and invalidates the amino-acid translation and codon-overlay caches.
 
 ---
 
 ## 6. Undo / Redo
 
-### `undo(): Promise<boolean>`
+### `undo(): Promise<DataModificationResult>`
 
-Reverses the most recent edit. Returns `true` if an undo was applied, `false` if
-the undo stack is empty.
+Reverses the most recent edit. Resolves with `changed: true` if an undo was
+applied, or `changed: false` if the undo stack is empty.
 
 ```ts
-const didUndo = await engine.undo();
+const { changed, revision } = await editorService.undo();
 ```
 
-### `redo(): Promise<boolean>`
+### `redo(): Promise<DataModificationResult>`
 
-Re-applies the most recently undone edit. Returns `true` if a redo was applied,
-`false` if the redo stack is empty.
+Re-applies the most recently undone edit. Resolves with `changed: true` if a
+redo was applied, or `changed: false` if the redo stack is empty.
 
 ```ts
-const didRedo = await engine.redo();
+const { changed, revision } = await editorService.redo();
 ```
 
 **Behavior to know:**
 
 - History is bounded by both command depth (`2000` default) and estimated heap byte budget (`256 MiB` default), evicting oldest undo entries in FIFO order.
 - A new applied edit after an undo **clears the redo stack** (the redo branch is
-  invalidated); no-ops leave both stacks, `revision`, and caches untouched.
-- Use `meta().undoDepth` / `meta().redoDepth` to enable/disable buttons.
+  invalidated); no-ops leave both stacks, `revision`, `aminoacid_sequences`, and
+  `codon_overlay` untouched.
+- Use `getMetaData().undoDepth` / `getMetaData().redoDepth` to enable/disable buttons.
 
 ---
 
-## 7. Timing & Performance
-
-Every call reports timing information you can read from `lastTimingRef`. This is
-useful for benchmarking and for understanding where time goes.
-
-```ts
-interface CallTiming {
-  totalMs: number;      // call → response received (main thread)
-  engineMs: number;     // time inside the Rust engine call (worker-reported)
-  workerMs: number;     // total time the worker held the request
-  bridgeOutMs: number;  // estimated main→worker postMessage latency
-  bridgeBackMs: number; // estimated worker→main postMessage latency
-  bytes: number;        // bytes transferred (viewport), else 0
-}
-```
-
-```ts
-await engine.viewport({ startRow: 0, endRow: 2, startCol: 0, endCol: 11 });
-const t = engine.lastTimingRef.current;
-console.log(`engine took ${t?.engineMs}ms`);
-```
-
-> **Note:** `lastTimingRef` is a synchronous ref (not React state). The hook
-> intentionally avoids updating React state on every response to prevent
-> re-render storms during benchmarks. Read `lastTimingRef.current` synchronously
-> after an `await` instead.
-
----
-
-## 8. Typical Usage Flow
+## 7. Typical Usage Flow
 
 ```tsx
-function AlignmentView() {
-  const engine = useEngineWorker();
+const editorService = container.resolve(EditorWorkerService);
 
-  useEffect(() => {
-    (async () => {
-      await engine.load(SAMPLE_FASTA);
-      const m = await engine.meta();
-      setDimensions({ rows: m.sequences, cols: m.width });
-    })();
-  }, [engine]);
+await editorService.initialize();
+await editorService.reset();
+const loaded = await editorService.loadFasta(SAMPLE_FASTA);
+if (loaded.changed) {
+  const meta = await editorService.getMetaData();
+  const slice = await editorService.viewport(
+    { startRow: 0, endRow: 2, startCol: 0, endCol: 11 },
+    /* overlayReadingFrame */ 1,
+  );
+  // render slice.bytes and slice.aminoAcidCodonOverlay
+}
 
-  async function refreshSlice() {
-    const { bytes, rows, cols } = await engine.viewport({
-      startRow: 0, endRow: 2, startCol: 0, endCol: 11,
-    });
-    setSlice({ bytes, rows, cols });
-  }
-
-  async function onEdit() {
-    await engine.mutate([0, 1], [3], "G");
-    await refreshSlice(); // refetch to see the change
-  }
-
-  // ...render...
+const edit = await editorService.mutate([0, 1], [3], 'G');
+if (edit.changed) {
+  // refetch metadata and visible viewport
 }
 ```
 
 ---
 
-## 9. Error Handling
+## 8. Error Handling
 
-All methods return promises that **reject** on failure. Wrap calls in
-`try/catch` (or use `.catch`) to surface errors to the user:
+All methods return promises that **reject** on failure. `EditorWorkerService`
+automatically formats errors into the store's `latestMessage` using
+`EngineErrorUtil.getEngineErrorMessage(error)` and re-throws so callers can
+handle or ignore them as needed.
 
-```ts
-try {
-  await engine.load(badFasta);
-} catch (err) {
-  setError(String(err));
-}
-```
+### Structured errors (Tsify)
 
-The `error` field on the client also reflects the last worker error.
-
-### Error codes
-
-Engine methods that fail validation reject with an `EngineStructuredError`.
-It carries a stable `.code`, readable `.message`, and optional `.context` with
-offending coordinates, base, movement direction, reading frame, or FASTA
-diagnostics:
+Engine methods that fail validation reject with a plain JS object matching the
+Tsify-generated `StructuredEngineError` interface (re-exported from
+`frontend/src/models/editor.models.ts`). It carries a stable `.code`, readable
+`.message`, and optional `.context` (`ErrorContext`) with offending coordinates,
+base, movement direction, reading frame, or FASTA diagnostics. Use
+`EngineErrorUtil.isStructuredEngineError(err)` to narrow an `unknown` catch
+value:
 
 ```ts
-import { EngineStructuredError } from "./engine/useEngineWorker";
+import { EngineErrorUtil } from '../../../utils/EngineErrorUtil';
 
 try {
-  await engine.delete([0], 3); // col 3 is 'A', not '-'
+  await editorService.delete([0], 3); // col 3 is 'A', not '-'
 } catch (err: unknown) {
-  if (err instanceof EngineStructuredError && err.code === "DeleteNotGap") {
+  if (EngineErrorUtil.isStructuredEngineError(err) && err.code === 'DeleteNotGap') {
     console.log(err.message, err.context?.row, err.context?.col, err.context?.base);
-    showToast("Mutate the character to '-' first, then delete.");
   }
 }
 ```
 
-`EngineErrorCode` covers all the stable codes below; `EditErrorCode` is its
-edit-only subset. Transport and initialization failures remain worker errors.
-
 FASTA load errors use `InvalidAlphabet`. The context's `invalidCharacters`
-array contains every invalid character across all records, with its `sequenceId`,
-`position`, `line`, and `invalidChar`; `byte` is present for ASCII characters.
-The other FASTA context fields mirror the first occurrence for convenience.
-`InvalidFastaFormat` includes the offending `line`.
+array (`InvalidCharacterContext[]`) contains every invalid character across all
+records, with its `sequenceId`, `position`, `line`, and `invalidChar`; `byte` is
+present for ASCII characters. The other FASTA context fields mirror the first
+occurrence for convenience. `InvalidFastaFormat` includes the offending `line`.
 
 ```ts
 try {
-  await engine.load(">seq1\nACGTZ");
+  await editorService.loadFasta('>seq1\nACGTZ');
 } catch (err: unknown) {
-  if (err instanceof EngineStructuredError && err.code === "InvalidAlphabet") {
+  if (EngineErrorUtil.isStructuredEngineError(err) && err.code === 'InvalidAlphabet') {
     console.error(err.message, err.context?.invalidCharacters);
   }
 }
@@ -624,71 +600,38 @@ try {
 | `"MutateNotIupac"` | `mutate()` | Attempted to mutate a character that is not IUPAC or `-`, or to write a base that is not IUPAC or `-`. |
 | `"MoveNotIupac"` | `moveHorizontal()` | Attempted to move a block containing non-IUPAC characters. |
 | `"MoveNoGapTarget"` | `moveHorizontal()` | No gap adjacent to the block in the move direction. |
-| `"InvalidAlphabet"` | `load()` | A sequence contains a character outside IUPAC nucleotides and `-`; the rejected load is atomic. |
-| `"InvalidFastaFormat"` | `load()` | Sequence data appears before the first FASTA header. |
-| `"InvalidReadingFrame"` | `translate()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
-| `"InvalidViewport"` | `viewport()`, `translate()` | Bounds are invalid or the requested/resulting slice exceeds the shared buffer capacity; context includes `row` and `col` (and `frame` for translation). |
+| `"InvalidAlphabet"` | `load()` / `loadFasta()` | A sequence contains a character outside IUPAC nucleotides and `-`; the rejected load is atomic. |
+| `"InvalidFastaFormat"` | `load()` / `loadFasta()` | Sequence data appears before the first FASTA header. |
+| `"InvalidReadingFrame"` | `translate()`, `codon_overlay()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
 | `"StaleRevision"` | `applyAlignedFasta()` | The engine `revision` changed between exporting FASTA and applying the aligned result. |
-| `"UnexpectedRuntimeError"` | Worker request handling | An unrecognized engine or runtime exception occurred; the message describes the failure. |
+| `"AlignmentMismatch"` | `applyAlignedFasta()` | Sequence count, lengths, headers, or ungapped residues do not match the current matrix. |
+| `"EmptySequence"` | `realign()`, `align_fasta()` | Fewer than 2 sequences contain non-gap nucleotide residues. |
+| `"InputTooLarge"` | `realign()`, `align_fasta()` | Alignment input or output exceeds engine memory limits. |
+| `"AlignmentFailed"` | `realign()`, `align_fasta()` | MAFFT returned an invalid aligned sequence set. |
 
 ---
 
-## 10. Quick Reference
+## 9. Quick Reference
 
-| Method | Arguments | Returns | Purpose |
+| Method (`EngineWorkerApi`) | Arguments | Returns | Purpose |
 | -------- | ----------- | --------- | --------- |
-| `load` | `fasta: string` | `Promise<boolean>` | Parse and prepend FASTA; returns `true` if sequences were loaded (`false` for empty no-op) |
-| `reset` | — | `Promise<void>` | Reset engine to initial empty state (advances `revision`) |
-| `meta` | — | `Promise<EngineMeta>` | Alignment metadata (rows, width, `revision`, undo/redo depth) |
+| `initialize` | — | `Promise<void>` | Idempotently initialize WASM module and engine |
+| `load` (`loadFasta`) | `fasta: string` | `Promise<DataModificationResult>` | Parse and prepend FASTA (`changed: false` for empty no-op) |
+| `reset` | — | `Promise<DataModificationResult>` | Reset engine to initial empty state (`changed: true`, advances `revision`) |
+| `meta` (`getMetaData`) | — | `Promise<EngineMeta>` | Alignment metadata (rows, width, `revision`, undo/redo depth) |
 | `name` | `row: number` | `Promise<string>` | Row name |
 | `exportGappedFasta` | — | `Promise<string>` | Export full alignment as gapped FASTA |
 | `exportUngappedFasta` | — | `Promise<string>` | Export full alignment as ungapped FASTA |
-| `viewport` | `{startRow, endRow, startCol, endCol}` | `Promise<ViewportResult & {bytes}>` | Fetch a windowed slice |
-| `mutate` | `rows: number[], columns: number[], base: string` | `Promise<boolean>` | Change bases on a subset of rows (`false` on no-op) |
-| `insert` | `rows: number[], col` | `Promise<boolean>` | Insert a `-` at col on target rows; append `-` on non-targets (`false` on no-op) |
-| `delete` | `rows: number[], col` | `Promise<boolean>` | Delete a column on a subset (validates target is `-`; `false` on no-op) |
-| `deleteColumn` | `col: number` | `Promise<boolean>` | Delete a column from all rows (`false` on no-op) |
-| `deleteRows` | `rows: number[]` | `Promise<boolean>` | Delete specified rows from alignment (`false` on no-op) |
-| `moveHorizontal` | `rows: number[], cols: number[], direction` | `Promise<boolean>` | Move IUPAC block 1 position left/right within specified rows (`false` on no-op) |
-| `moveRowsUp` | `rows: number[]` | `Promise<boolean>` | Move specified rows up by 1 (`false` on no-op) |
-| `moveRowsDown` | `rows: number[]` | `Promise<boolean>` | Move specified rows down by 1 (`false` on no-op) |
-| `applyAlignedFasta` | `fasta: string, expectedRevision?: number` | `Promise<boolean>` | Apply aligned FASTA with `ReplaceMatrix` swap and stale-revision check |
-| `undo` | — | `Promise<boolean>` | Undo last edit |
-| `redo` | — | `Promise<boolean>` | Redo last undone edit |
-
----
-
-## 11. Roadmap & Future Work
-
-The following features are planned and will extend the `EngineClient` API. They
-are not yet implemented.
-
-### Amino-acid translation
-
-A button will toggle the view between nucleotides and amino acids, with a
-choice of reading frame (1, 2, or 3). The engine will translate nucleotides to
-amino acids **on the fly for the visible viewport only**, keeping nucleotides
-as the single source of truth. Expected API additions:
-
-- `setRenderMode(mode)` / `setReadingFrame(frame)` — switch between nucleotide
-  and amino-acid display, and select the frame.
-- `getDisplayWidth()` — report the display width (≈1/3 of the nucleotide width
-  in amino-acid mode) so the frontend can resize scroll areas.
-- The viewport bytes will be translated amino acids when in amino-acid mode.
-
-### Sequence search
-
-A search box will let users find a nucleotide sequence (or, in amino-acid mode,
-a peptide motif) across all loaded data. Search runs entirely in Rust against
-the full matrix; the frontend never holds the whole dataset. Expected API
-additions:
-
-- `executeSearch(query)` — run the search and return the number of hits.
-- `getAllHitCoordinates()` — return the flattened hit coordinates.
-- `jumpNext()` / `jumpPrev()` — navigate between hits; the engine returns the
-  coordinates to scroll to.
-- `getCurrentHitIndex()` — report the active hit (for a "Match 3 of 42" UI).
-
-Search will support exact matching and gap-insensitive matching (for primers
-and motifs that may be split by alignment gaps), and will switch to peptide
-search when amino-acid mode is active.
+| `viewport` | `bounds, overlayReadingFrame?` | `Promise<EngineViewportResult>` | Fetch a windowed nucleotide slice (optionally with codon overlay) |
+| `translate` | `bounds, readingFrame` | `Promise<EngineViewportResult>` | Fetch a windowed condensed amino-acid translation slice (frame `1..=3`) |
+| `search` | `query, checkRecordNames` | `Promise<EngineSearchResult>` | Case-insensitive search across nucleotides, cached amino acids, and headers |
+| `mutate` | `rows, columns, base` | `Promise<DataModificationResult>` | Change bases on a subset of rows (`changed: false` on no-op) |
+| `insert` | `rows, col` | `Promise<DataModificationResult>` | Insert a `-` at col on target rows; append `-` on non-targets |
+| `delete` | `rows, col` | `Promise<DataModificationResult>` | Delete a gap at col on target rows (validates target is `-`) |
+| `deleteColumn` | `col` | `Promise<DataModificationResult>` | Delete a column from all rows |
+| `deleteRows` | `rows` | `Promise<DataModificationResult>` | Delete specified rows from alignment |
+| `moveHorizontal` | `rows, cols, direction` | `Promise<DataModificationResult>` | Move IUPAC block 1 position left/right within specified rows |
+| `moveRows` / `moveRows*` | `rows, ...` | `Promise<DataModificationResult>` | Reorder rows (`relative`, `grouped`, `top`, `bottom`, `up`, `down`) |
+| `applyAlignedFasta` | `fasta, expectedRevision?` | `Promise<DataModificationResult>` | Apply aligned FASTA with `ReplaceMatrix` swap and stale-revision check |
+| `undo` | — | `Promise<DataModificationResult>` | Undo last edit (`changed: false` when undo stack is empty) |
+| `redo` | — | `Promise<DataModificationResult>` | Redo last undone edit (`changed: false` when redo stack is empty) |

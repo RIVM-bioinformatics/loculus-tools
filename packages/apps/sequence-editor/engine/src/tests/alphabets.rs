@@ -1,10 +1,7 @@
-//! Unit tests for the sequence alphabets module.
+//! Unit tests for the sequence alphabets module (`crate::alphabets`).
 //!
-//! This module is compiled only under `#[cfg(test)]` (see the
-//! `mod alphabets_tests;` declaration in `lib.rs`). It lives in its own file
-//! to keep `alphabets.rs` focused on the alphabet implementation. Because it
-//! is a sibling module of `alphabets` at the crate root, it imports the
-//! alphabet items via `crate::alphabets`.
+//! Declared via `mod alphabets;` inside `src/tests/mod.rs` (compiled only under
+//! `#[cfg(test)]`) so `alphabets.rs` stays focused on implementation code.
 
 use crate::alphabets::*;
 

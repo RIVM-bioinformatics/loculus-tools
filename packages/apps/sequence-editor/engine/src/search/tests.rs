@@ -1,10 +1,7 @@
-//! Unit tests for the search algorithms module.
+//! Unit tests for the search module (`algorithms` and `queries`).
 //!
-//! This module is compiled only under `#[cfg(test)]` (see the
-//! `mod search_algorithms_tests;` declaration in `lib.rs`). It lives in its
-//! own file to keep `search_algorithms.rs` focused on the implementation.
-//! Because it is a sibling module of `search_algorithms` at the crate root,
-//! it imports the search items via `crate::search_algorithms`.
+//! Declared via `#[cfg(test)] mod tests;` in `search/mod.rs` so implementation
+//! files stay focused on production logic.
 
 use super::algorithms::{MatrixType, naive_search};
 use super::queries::{search_all, search_nucleotide, search_record_names};

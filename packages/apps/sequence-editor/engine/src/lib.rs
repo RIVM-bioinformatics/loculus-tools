@@ -44,6 +44,7 @@ mod data_modification;
 mod errors;
 mod alignment;
 mod io;
+mod viewport;
 
 pub use data_modification::DataModificationResult;
 pub use errors::{EditError, ErrorContext, InvalidCharacterContext, StructuredEngineError};
@@ -57,7 +58,7 @@ use constants::{
   DEFAULT_MAX_UNDO_DEPTH
 };
 use history::UndoCommand;
-use alphabets::{is_amino, is_gap, is_iupac, translate_codon};
+use alphabets::{is_amino, is_gap, is_iupac, translate_codon, translate};
 // use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};
 // use search_algorithms::{MAX_SEARCH_RESULTS, Match, MatrixType, SearchResult, naive_search};
 use serde::Serialize;
@@ -92,33 +93,6 @@ pub struct MsaEngine {
     pub(crate) max_history_bytes: usize,
     pub(crate) revision: usize,
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TranslateError {
-    InvalidReadingFrame { frame: u8 },
-}
-
-impl From<TranslateError> for StructuredEngineError {
-    fn from(error: TranslateError) -> Self {
-        match error {
-            TranslateError::InvalidReadingFrame { frame } => Self {
-                code: "InvalidReadingFrame".to_owned(),
-                message: format!("Invalid reading frame {frame}; expected frame 1, 2, or 3"),
-                context: Some(Box::new(ErrorContext {
-                    frame: Some(frame),
-                    ..ErrorContext::default()
-                })),
-            },
-        }
-    }
-}
-
-/// Return the length of an inclusive range `[start, end]`, or `None` if the
-/// range is invalid or would overflow `usize`.
-fn inclusive_range_len(start: usize, end: usize) -> Option<usize> {
-    end.checked_sub(start)?.checked_add(1)
-}
-
 
 #[wasm_bindgen]
 impl MsaEngine {
@@ -269,214 +243,26 @@ impl MsaEngine {
         start_col: usize,
         end_col: usize,
     ) -> js_sys::Uint8Array {
-        self.viewport_buffer.clear();
-
-        // Clamp row range to valid bounds.
-        if self.nucleotide_sequences.is_empty() {
-            return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-        }
-        let row_end = end_row.min(self.nucleotide_sequences.len() - 1);
-        if start_row > row_end {
-            return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-        }
-        // If the start column is greater than the end column, return an empty slice.
-        if start_col > end_col {
-            return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-        }
-
-        // Compute the number of rows and columns in the requested slice, checking for overflow.
-        let rows = match inclusive_range_len(start_row, row_end) {
-            Some(rows) => rows,
-            None => {
-                return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-            }
-        };
-
-        // Fixed column stride: every row contributes exactly this many bytes.
-        let cols = match inclusive_range_len(start_col, end_col) {
-            Some(cols) => cols,
-            None => {
-                return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-            }
-        };
-
-        // Check that the total byte length does not exceed the maximum allowed for the viewport buffer.
-        let byte_len = match rows.checked_mul(cols) {
-            Some(byte_len) if byte_len <= MAX_VIEWPORT_BYTES => byte_len,
-            _ => {
-                return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-            }
-        };
-
-        // Reserve the necessary capacity in the viewport buffer. If it fails, return an empty Uint8Array.
-        if self.viewport_buffer.try_reserve_exact(byte_len).is_err() {
-            return js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0));
-        }
-
-        // Actual viewport extraction logic
-        for r in start_row..=row_end {
-            if let Some(seq) = self.nucleotide_sequences.get(r) {
-                let row_start = self.viewport_buffer.len();
-                self.viewport_buffer.extend_from_slice(&seq[..]);
-                self.viewport_buffer
-                    .resize(row_start + self.alignment_width, b' ');
-            }
-        }
-        js_sys::Uint8Array::from(&self.viewport_buffer[..])
+        viewport::update_viewport(self, start_row, end_row, start_col, end_col)
     }
-
 
     #[wasm_bindgen]
     pub fn search(&self, query: String, check_record_names: bool) -> Result<JsValue, JsValue> {
         search::search(self, &query, check_record_names)
     }
 
-    fn get_amino_acid_codon_overlay(
-        reading_frame: u8,
-        nucleotide_sequences: &[Vec<u8>],
-        alignment_width: usize,
-    ) -> Vec<Vec<u8>> {
-        let mut amino_acid_codon_overlay = Vec::new();
-        let frame_offset = usize::from(reading_frame - 1);
-        for seq in nucleotide_sequences.iter() {
-            let mut amino_acid_codon_overlay_per_seq: Vec<u8> = Vec::new();
-
-            //Check if the sequence is shorter than the frame offset and adjust accordingly
-            let sequence_frame_offset = frame_offset.min(seq.len());
-
-            // add X for incomplete codon at the start based on reading_frame
-            amino_acid_codon_overlay_per_seq.extend(vec![b'X'; sequence_frame_offset]);
-
-            // translate codons in the sequence starting from the reading frame offset
-            for codon in seq[sequence_frame_offset..].chunks(3) {
-                if codon.len() < 3 {
-                    // if the codon is incomplete, fill with X
-                    amino_acid_codon_overlay_per_seq.extend(vec![b'X'; codon.len()]);
-                } else {
-                    let translated_codon = translate_codon([codon[0], codon[1], codon[2]]);
-                    amino_acid_codon_overlay_per_seq.extend(vec![translated_codon; 3]);
-                }
-            }
-            amino_acid_codon_overlay_per_seq.resize(alignment_width, b' ');
-            amino_acid_codon_overlay.push(amino_acid_codon_overlay_per_seq);
-        }
-        amino_acid_codon_overlay
-    }
 
     #[wasm_bindgen]
-    pub fn codon_overlay(
-        &mut self,
-        reading_frame: u8,
-    ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
-        if !(1..=3).contains(&reading_frame) {
-            return Err(
-                StructuredEngineError::from(TranslateError::InvalidReadingFrame {
-                    frame: reading_frame,
-                })
-                .into(),
-            );
-        }
-
-        if !self.include_codon_map {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.nucleotide_sequences.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.codon_overlay.is_empty() || self.reading_frame != Some(reading_frame) {
-            self.set_reading_frame(Some(reading_frame));
-            self.codon_overlay = Self::get_amino_acid_codon_overlay(
-                reading_frame,
-                &self.nucleotide_sequences,
-                self.alignment_width,
-            );
-        }
-
-        if self.codon_overlay.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        Ok(js_sys::Uint8Array::from(
-            self.codon_overlay.concat().as_slice(),
-        ))
-    }
-
-    /// Get the amino acid sequences for a specific reading frame from the nucleotide sequences.
-    /// `reading_frame` should be 1, 2, or 3.
-    /// `nucleotide_sequences` is a slice of nucleotide sequences to translate.
-    ///
-    /// Returns a vector of amino acid sequences corresponding to the input nucleotide sequences.
-    fn get_amino_acid_sequences(
-        reading_frame: u8,
-        nucleotide_sequences: &[Vec<u8>],
-    ) -> Vec<Vec<u8>> {
-        let mut amino_acid_sequences = Vec::new();
-        let frame_offset = usize::from(reading_frame - 1);
-        for seq in nucleotide_sequences.iter() {
-            let mut amino_acid_sequence: Vec<u8> = Vec::new();
-
-            //Check if the sequence is shorter than the frame offset and adjust accordingly
-            let sequence_frame_offset = frame_offset.min(seq.len());
-
-            amino_acid_sequence.extend(vec![b'X'; sequence_frame_offset.div_ceil(3)]);
-
-            // translate codons in the sequence starting from the reading frame offset
-            for codon in seq[sequence_frame_offset..].chunks(3) {
-                if codon.len() < 3 {
-                    // if the codon is incomplete, fill with X
-                    amino_acid_sequence.extend(vec![b'X']);
-                } else {
-                    let translated_codon = translate_codon([codon[0], codon[1], codon[2]]);
-                    amino_acid_sequence.extend(vec![translated_codon]);
-                }
-            }
-            amino_acid_sequences.push(amino_acid_sequence);
-        }
-
-        let alignment_width = amino_acid_sequences.iter().map(Vec::len).max().unwrap_or(0);
-        for amino_acid_sequence in &mut amino_acid_sequences {
-            amino_acid_sequence.resize(alignment_width, b' ');
-        }
-        amino_acid_sequences
+    pub fn codon_overlay(&mut self, reading_frame: u8) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+      viewport::codon_overlay(self, reading_frame)
     }
 
     #[wasm_bindgen]
     pub fn translate(
         &mut self,
         reading_frame: u8,
-    ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
-        if !(1..=3).contains(&reading_frame) {
-            return Err(
-                StructuredEngineError::from(TranslateError::InvalidReadingFrame {
-                    frame: reading_frame,
-                })
-                .into(),
-            );
-        }
-
-        if !self.include_translation_map {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.nucleotide_sequences.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.aminoacid_sequences.is_empty() || self.reading_frame != Some(reading_frame) {
-            self.set_reading_frame(Some(reading_frame));
-            self.aminoacid_sequences =
-                Self::get_amino_acid_sequences(reading_frame, &self.nucleotide_sequences);
-        }
-
-        if self.aminoacid_sequences.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        Ok(js_sys::Uint8Array::from(
-            self.aminoacid_sequences.concat().as_slice(),
-        ))
+    ) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+        alphabets::translate(self, reading_frame)
     }
 
     /// Number of bytes currently held in the viewport buffer.
@@ -515,44 +301,6 @@ impl MsaEngine {
             .get(row)
             .map(|seq| seq.len())
             .unwrap_or(0)
-    }
-
-    /// Returns the full matrix as a fasta byte vector.
-    /// `include_gaps` determines whether gap characters (`-`) are included in the output.
-    /// sequences and record-names are separated with a newline.
-    fn export_fasta_bytes(&self, include_gaps: bool) -> Vec<u8> {
-        let seq_len: usize = if include_gaps {
-            self.nucleotide_sequences
-                .iter()
-                .map(|s| s.len() + 1)
-                .sum::<usize>()
-        } else {
-            self.nucleotide_sequences
-                .iter()
-                .map(|s| s.iter().filter(|&&b| !is_gap(b)).count() + 1)
-                .sum::<usize>()
-        };
-        let header_len: usize = self.names.iter().map(|n| n.len() + 2).sum::<usize>();
-        let total_len = header_len + seq_len;
-        let mut fasta = Vec::with_capacity(total_len);
-
-        for (name, sequence) in self.names.iter().zip(&self.nucleotide_sequences) {
-            fasta.push(b'>');
-            fasta.extend_from_slice(name.as_bytes());
-            fasta.push(b'\n');
-            if include_gaps {
-                fasta.extend_from_slice(sequence);
-            } else {
-                for &byte in sequence {
-                    if !is_gap(byte) {
-                        fasta.push(byte);
-                    }
-                }
-            }
-            fasta.push(b'\n');
-        }
-
-        fasta
     }
 
     /// Serialize the full matrix as a gapped FASTA.

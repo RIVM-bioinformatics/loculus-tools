@@ -4,6 +4,8 @@ pub const DEFAULT_MAX_UNDO_DEPTH: usize = 2000;
 /// Default maximum estimated heap byte budget for combined undo/redo history.
 pub const DEFAULT_MAX_HISTORY_BYTES: usize = 256 * 1024 * 1024;
 
+pub const MAX_SEARCH_RESULTS: usize = 10_000;
+
 /// Matches the worker's SharedArrayBuffer capacity and bounds direct WASM calls.
 /// TODO: we may need to revisit this later for a more logical max size of a viewport. i.e. Do we even want to support 200K columns in the viewport if a modern display can only show a few thousand (pixels) at a time? For now, this is a safe upper bound that matches the worker's buffer size.
 pub(crate) const MAX_VIEWPORT_BYTES: usize = 80 * 200_000;

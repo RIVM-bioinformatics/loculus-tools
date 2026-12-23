@@ -1,9 +1,7 @@
 //! Unit tests for windowed viewport slice extraction, padding, codon overlays, and translation views.
 
 use super::helpers::engine_with_sample;
-use crate::constants::MAX_VIEWPORT_BYTES;
-use crate::errors::ErrorContext;
-use crate::get_aminoacid_codon_overlay;
+use crate::alphabets::get_amino_acid_codon_overlay;
 
 #[test]
 fn viewport_buffer_logic_via_get_base() {
@@ -20,15 +18,19 @@ fn viewport_buffer_logic_via_get_base() {
 #[test]
 fn codon_overlay_check_sequence_lengths() {
     let sequences = [b"AATGGT".to_vec(), b"A".to_vec(), Vec::new()];
-    let overlay = get_aminoacid_codon_overlay(1, &sequences).unwrap();
+    let overlay = get_amino_acid_codon_overlay(1, &sequences, 6);
 
-    assert_eq!(overlay, [b"NNNGGG".to_vec(), b"X".to_vec(), Vec::new()]);
+    assert_eq!(
+        overlay,
+        [b"NNNGGG".to_vec(), b"X     ".to_vec(), b"      ".to_vec()]
+    );
 }
 
 #[test]
 fn codon_overlay_check_invalid_reading_frame() {
+    let mut engine = engine_with_sample();
     for frame in [0, 5] {
-        let err = get_aminoacid_codon_overlay(frame, &[b"ATG".to_vec()]).unwrap_err();
+        let err = engine.codon_overlay(frame).unwrap_err();
         assert_eq!(err.code, "InvalidReadingFrame");
         assert_eq!(err.context.unwrap().frame, Some(frame));
     }
@@ -38,50 +40,23 @@ fn codon_overlay_check_invalid_reading_frame() {
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
     assert_eq!(
-        get_aminoacid_codon_overlay(1, &sequences).unwrap(),
-        [b"MMMXX".to_vec(), b"X".to_vec(), Vec::new()]
+        get_amino_acid_codon_overlay(1, &sequences, 5),
+        [b"MMMXX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_aminoacid_codon_overlay(2, &sequences).unwrap(),
-        [b"XCCCX".to_vec(), b"X".to_vec(), Vec::new()]
+        get_amino_acid_codon_overlay(2, &sequences, 5),
+        [b"XCCCX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        get_aminoacid_codon_overlay(3, &sequences).unwrap(),
-        [b"XXVVV".to_vec(), b"X".to_vec(), Vec::new()]
+        get_amino_acid_codon_overlay(3, &sequences, 5),
+        [b"XXVVV".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
 }
 
 #[test]
 fn translate_rejects_invalid_reading_frame_with_context() {
     let mut e = engine_with_sample();
-    let err = e.translate(0, 0, 0, 0, 5).unwrap_err();
+    let err = e.translate(5).unwrap_err();
     assert_eq!(err.code, "InvalidReadingFrame");
     assert_eq!(err.context.unwrap().frame, Some(5));
-}
-
-#[test]
-fn translate_rejects_oversized_and_overflowing_viewports_with_context() {
-    for (start_row, end_row, start_col, end_col) in [
-        (0, 0, 0, MAX_VIEWPORT_BYTES),
-        (0, 1, 0, MAX_VIEWPORT_BYTES / 2),
-        (0, 0, 0, usize::MAX),
-        (0, 2, 0, usize::MAX / 2),
-        (1, 1, 2, MAX_VIEWPORT_BYTES + 2),
-    ] {
-        let mut engine = engine_with_sample();
-        let error = engine
-            .translate(start_row, end_row, start_col, end_col, 2)
-            .unwrap_err();
-        assert_eq!(error.code, "InvalidViewport");
-        assert!(error.message.contains(&MAX_VIEWPORT_BYTES.to_string()));
-        assert_eq!(
-            error.context,
-            Some(Box::new(ErrorContext {
-                row: Some(start_row),
-                col: Some(start_col),
-                frame: Some(2),
-                ..ErrorContext::default()
-            }))
-        );
-    }
 }

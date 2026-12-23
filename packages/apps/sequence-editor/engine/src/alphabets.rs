@@ -10,7 +10,7 @@ use crate::MsaEngine;
 use crate::errors::{StructuredEngineError, ErrorContext};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TranslateError {
+pub(crate) enum TranslateError {
     InvalidReadingFrame { frame: u8 },
 }
 
@@ -31,7 +31,7 @@ impl From<TranslateError> for StructuredEngineError {
 
 pub(crate) fn validate_reading_frame(frame: u8) -> Result<(), TranslateError> {
     if !(1..=3).contains(&frame) {
-        return Err(StructuredEngineError::from(TranslateError::InvalidReadingFrame { frame }).into());
+        return Err(TranslateError::InvalidReadingFrame { frame });
     }
     Ok(())
 }

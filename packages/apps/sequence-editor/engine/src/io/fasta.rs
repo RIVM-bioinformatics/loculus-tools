@@ -170,6 +170,7 @@ pub(crate) fn load_fasta(
         );
     } else {
         engine.aminoacid_sequences.clear();
+        engine.codon_overlay.clear();
         engine.revision = engine.revision.wrapping_add(1);
     }
 

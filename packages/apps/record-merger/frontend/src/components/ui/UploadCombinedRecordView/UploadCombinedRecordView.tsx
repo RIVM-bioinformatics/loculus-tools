@@ -41,6 +41,11 @@ import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaData
 
 import type { ConsensusResult } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
+import {
+  computeSourceOptionsByColumn,
+  getDefaultCombinedRecordId,
+  getMetadataColumns,
+} from '../../../utils/MetadataMergeUtil';
 
 import { CombinedMetadataField } from './CombinedMetadataField';
 
@@ -48,17 +53,6 @@ export type UploadCombinedRecordViewProps = {
   consensusResult: ConsensusResult;
 };
 
-const DEFAULT_METADATA_COLUMNS = [
-  'accessionVersion',
-  'SampleID',
-  'groupId',
-  'country',
-  'region',
-  'host',
-  'collectionDate',
-];
-
-const ID_COLUMN_NAMES = new Set(['accession', 'accessionversion', 'id', 'sample_id', 'sampleid']);
 const EMPTY_URL_PARAMS: UrlParams = {};
 
 const sanitizeTsvCell = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').trim();
@@ -83,65 +77,48 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
 
   const parsedMetadata = useStore(recordMergerStore, (state) => state.parsedMetadata);
   const matchKeyField = useStore(recordMergerStore, (state) => state.matchKeyField);
+  const combinedRecordId = useStore(recordMergerStore, (state) => state.combinedRecordId);
+  const metadataValues = useStore(recordMergerStore, (state) => state.mergedMetadataValues);
   const setActiveStep = useStore(recordMergerStore, (state) => state.setActiveStep);
+  const setCombinedRecordId = useStore(recordMergerStore, (state) => state.setCombinedRecordId);
+  const setMergedMetadataValue = useStore(recordMergerStore, (state) => state.setMergedMetadataValue);
+  const resetMergedMetadata = useStore(recordMergerStore, (state) => state.resetMergedMetadata);
 
   const defaultCombinedId = useMemo(
-    () => `merged_consensus_${consensusResult.selectedIds.length}_records`,
+    () => getDefaultCombinedRecordId(consensusResult.selectedIds.length),
     [consensusResult.selectedIds.length],
   );
 
-  const columns = useMemo(() => (
-    parsedMetadata?.columns && parsedMetadata.columns.length > 0
-      ? parsedMetadata.columns
-      : DEFAULT_METADATA_COLUMNS
-  ), [parsedMetadata]);
+  const columns = useMemo(
+    () => getMetadataColumns(parsedMetadata),
+    [parsedMetadata],
+  );
 
   const sourceValuesByColumn = useMemo(() => {
+    const options = computeSourceOptionsByColumn(columns, consensusResult.selectedIds, parsedMetadata, matchKeyField);
     const map: Record<string, string[]> = {};
     for (const col of columns) {
-      const seen = new Set<string>();
-      for (const id of consensusResult.selectedIds) {
-        const rec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
-        const val = rec?.[col]?.trim();
-        if (val) {
-          seen.add(val);
-        }
-      }
-      map[col] = Array.from(seen);
+      map[col] = (options[col] ?? []).map((opt) => opt.value);
     }
     return map;
   }, [columns, consensusResult.selectedIds, matchKeyField, parsedMetadata]);
 
-  const buildInitialMetadataValues = useCallback((recordId: string) => {
-    const initial: Record<string, string> = {};
-    for (const col of columns) {
-      const lowerCol = col.toLowerCase();
-      if (ID_COLUMN_NAMES.has(lowerCol)) {
-        initial[col] = recordId;
-      } else {
-        const values = sourceValuesByColumn[col] ?? [];
-        initial[col] = values.length === 1 ? values[0] : '';
-      }
-    }
-    return initial;
-  }, [columns, sourceValuesByColumn]);
-
-  const [combinedRecordId, setCombinedRecordId] = useState(defaultCombinedId);
   const [dataUseTermsType, setDataUseTermsType] = useState<'OPEN' | 'RESTRICTED'>('OPEN');
-  const [metadataValues, setMetadataValues] = useState<Record<string, string>>(
-    () => buildInitialMetadataValues(defaultCombinedId),
-  );
   const [isUploading, setIsUploading] = useState(false);
   const [didUpload, setDidUpload] = useState(false);
   const [uploadError, setUploadError] = useState<null | string>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    setCombinedRecordId(defaultCombinedId);
-    setMetadataValues(buildInitialMetadataValues(defaultCombinedId));
+    if (!combinedRecordId && Object.keys(metadataValues).length === 0) {
+      resetMergedMetadata(consensusResult.selectedIds);
+    }
+  }, [combinedRecordId, consensusResult.selectedIds, metadataValues, resetMergedMetadata]);
+
+  useEffect(() => {
     setDidUpload(false);
     setUploadError(null);
-  }, [buildInitialMetadataValues, defaultCombinedId]);
+  }, [consensusResult]);
 
   useEffect(() => () => {
     abortControllerRef.current?.abort();
@@ -168,31 +145,16 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
   }, [metadataValues.groupId, parsedMetadata]);
 
   const onChangeCombinedRecordId = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    const nextId = event.target.value;
-    const trimmedPrevId = combinedRecordId.trim();
-    const trimmedNextId = nextId.trim();
-    setCombinedRecordId(nextId);
-    setMetadataValues((prevValues) => {
-      const updated = { ...prevValues };
-      for (const col of columns) {
-        if (ID_COLUMN_NAMES.has(col.toLowerCase()) && prevValues[col] === trimmedPrevId) {
-          updated[col] = trimmedNextId;
-        }
-      }
-      return updated;
-    });
-  }, [columns, combinedRecordId]);
+    setCombinedRecordId(event.target.value);
+  }, [setCombinedRecordId]);
 
   const onChangeDataUseTermsType = useCallback((event: SelectChangeEvent) => {
     setDataUseTermsType(event.target.value === 'RESTRICTED' ? 'RESTRICTED' : 'OPEN');
   }, []);
 
   const onChangeMetadataValue = useCallback((column: string, value: string) => {
-    setMetadataValues((prev) => ({
-      ...prev,
-      [column]: value,
-    }));
-  }, []);
+    setMergedMetadataValue(column, value);
+  }, [setMergedMetadataValue]);
 
   const onClickBackToReview = useCallback(() => {
     setActiveStep('REVIEW_MERGE');

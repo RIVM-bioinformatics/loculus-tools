@@ -12,6 +12,7 @@ import {
   createFastaDataStoreInitialState,
 } from '@rivm-loculus-tools/common-frontend/stores/fastaDataStore';
 import { FastaUtil } from '@rivm-loculus-tools/common-frontend/utils/FastaUtil';
+import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaDataUtil';
 
 import { RecordMergerAioliService } from '../../classes/services/RecordMergerAioliService';
 import type {
@@ -21,22 +22,34 @@ import type {
   RecordMergerStep,
 } from '../../models/pipeline.models';
 import { PIPELINE_STATUS } from '../../models/pipeline.models';
+import {
+  buildInitialMergedMetadataValues,
+  buildMergedMetadataFromSourceRecord,
+  computeSourceOptionsByColumn,
+  getDefaultCombinedRecordId,
+  getMetadataColumns,
+  isIdMetadataColumn,
+} from '../../utils/MetadataMergeUtil';
 
 export type { RecordMergerStep };
 
 export type RecordMergerStore = RecordMergerStoreActions & RecordMergerStoreState;
 
 export interface RecordMergerStoreActions extends FastaDataStoreActions {
+  applySourceRecordMetadata: (sourceRecordId: string) => void;
   clearSelection: () => void;
   resetDataset: () => void;
+  resetMergedMetadata: (selectedIds?: string[]) => void;
   resetPipeline: () => void;
   runAlignment: () => Promise<AlignmentResult | null>;
   runConsensus: () => Promise<ConsensusResult | null>;
   selectSequences: (ids: string[]) => void;
   setActiveStep: (step: RecordMergerStep) => void;
+  setCombinedRecordId: (recordId: string) => void;
   setConsensusParams: (params: Partial<ConsensusParams>) => void;
   setFilterColumn: (column: null | string) => void;
   setFilterValue: (value: string) => void;
+  setMergedMetadataValue: (column: string, value: string) => void;
   setMergerData: (
     fastas: string | string[],
     referenceFasta: string,
@@ -49,9 +62,11 @@ export interface RecordMergerStoreActions extends FastaDataStoreActions {
 export interface RecordMergerStoreState extends FastaDataStoreState {
   activeStep: RecordMergerStep;
   alignmentResult: AlignmentResult | null;
+  combinedRecordId: string;
   consensusResult: ConsensusResult | null;
   filterColumn: null | string;
   filterValue: string;
+  mergedMetadataValues: Record<string, string>;
   parsedReferenceFasta: FastaParseResult | null;
   pipelineError: null | string;
   pipelineParams: ConsensusParams;
@@ -98,9 +113,11 @@ const createRecordMergerStoreInitialState = (): RecordMergerStoreState => ({
   ...createFastaDataStoreInitialState(),
   activeStep: 'SELECT_RECORDS',
   alignmentResult: null,
+  combinedRecordId: '',
   consensusResult: null,
   filterColumn: null,
   filterValue: '',
+  mergedMetadataValues: {},
   parsedReferenceFasta: null,
   pipelineError: null,
   pipelineParams: createDefaultConsensusParams(),
@@ -110,6 +127,13 @@ const createRecordMergerStoreInitialState = (): RecordMergerStoreState => ({
   selectedSequenceIds: [],
 });
 
+const areSameIdLists = (a: string[] | undefined, b: string[]): boolean => {
+  if (a?.length !== b.length) {
+    return false;
+  }
+  return a.every((id, index) => id === b[index]);
+};
+
 export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
   const initialState = createRecordMergerStoreInitialState();
   const fastaDataStoreActions = createFastaDataStoreActions({ get, set });
@@ -117,18 +141,58 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
   return {
     ...initialState,
     ...fastaDataStoreActions,
+    applySourceRecordMetadata: (sourceRecordId: string) => {
+      const {
+        combinedRecordId,
+        consensusResult,
+        matchKeyField,
+        mergedMetadataValues,
+        parsedMetadata,
+      } = get();
+      const columns = getMetadataColumns(parsedMetadata);
+      const sourceRecord = MetaDataUtil.getRecordForSample(parsedMetadata, sourceRecordId, matchKeyField);
+      const fallbackRecordId = combinedRecordId || getDefaultCombinedRecordId(consensusResult?.selectedIds.length ?? 0);
+      set({
+        combinedRecordId: fallbackRecordId,
+        mergedMetadataValues: buildMergedMetadataFromSourceRecord(
+          columns,
+          sourceRecord,
+          mergedMetadataValues,
+          fallbackRecordId,
+        ),
+      });
+    },
     clearSelection: () => set({ selectedSequenceIds: [] }),
     resetDataset: () => {
       get().resetPipeline();
       fastaDataStoreActions.resetDataset();
       set({
         activeStep: 'SELECT_RECORDS',
+        combinedRecordId: '',
         filterColumn: null,
         filterValue: '',
+        mergedMetadataValues: {},
         parsedReferenceFasta: null,
         rawReferenceFasta: '',
         searchQuery: '',
         selectedSequenceIds: [],
+      });
+    },
+    resetMergedMetadata: (selectedIds?: string[]) => {
+      const {
+        alignmentResult,
+        consensusResult,
+        matchKeyField,
+        parsedMetadata,
+        selectedSequenceIds,
+      } = get();
+      const ids = selectedIds ?? consensusResult?.selectedIds ?? alignmentResult?.selectedIds ?? selectedSequenceIds;
+      const columns = getMetadataColumns(parsedMetadata);
+      const defaultRecordId = getDefaultCombinedRecordId(ids.length);
+      const sourceOptions = computeSourceOptionsByColumn(columns, ids, parsedMetadata, matchKeyField);
+      set({
+        combinedRecordId: defaultRecordId,
+        mergedMetadataValues: buildInitialMergedMetadataValues(columns, sourceOptions, defaultRecordId),
       });
     },
     resetPipeline: () => {
@@ -137,7 +201,9 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       set({
         activeStep: 'SELECT_RECORDS',
         alignmentResult: null,
+        combinedRecordId: '',
         consensusResult: null,
+        mergedMetadataValues: {},
         pipelineError: null,
         pipelineStatus: PIPELINE_STATUS.IDLE,
       });
@@ -194,6 +260,14 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
           pipelineStatus: PIPELINE_STATUS.ERROR,
         });
         return null;
+      }
+
+      const shouldReinitMetadata =
+        !areSameIdLists(previousAlignment?.selectedIds, alignmentResult.selectedIds) ||
+        Object.keys(get().mergedMetadataValues).length === 0;
+
+      if (shouldReinitMetadata) {
+        get().resetMergedMetadata(alignmentResult.selectedIds);
       }
 
       set({
@@ -275,6 +349,23 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
     },
     selectSequences: (ids: string[]) => set({ selectedSequenceIds: Array.from(new Set(ids)) }),
     setActiveStep: (step: RecordMergerStep) => set({ activeStep: step }),
+    setCombinedRecordId: (recordId: string) => {
+      set((state) => {
+        const columns = getMetadataColumns(state.parsedMetadata);
+        const trimmedPrevId = state.combinedRecordId.trim();
+        const trimmedNextId = recordId.trim();
+        const updatedValues = { ...state.mergedMetadataValues };
+        for (const col of columns) {
+          if (isIdMetadataColumn(col) && updatedValues[col] === trimmedPrevId) {
+            updatedValues[col] = trimmedNextId;
+          }
+        }
+        return {
+          combinedRecordId: recordId,
+          mergedMetadataValues: updatedValues,
+        };
+      });
+    },
     setConsensusParams: (params: Partial<ConsensusParams>) => {
       set((state) => ({
         pipelineParams: {
@@ -285,6 +376,14 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
     },
     setFilterColumn: (column: null | string) => set({ filterColumn: column, filterValue: '' }),
     setFilterValue: (value: string) => set({ filterValue: value }),
+    setMergedMetadataValue: (column: string, value: string) => {
+      set((state) => ({
+        mergedMetadataValues: {
+          ...state.mergedMetadataValues,
+          [column]: value,
+        },
+      }));
+    },
     setMergerData: async (fastas: string | string[], referenceFasta: string, tsv?: string) => {
       let mergedFasta: string;
       let parsedReference: FastaParseResult;

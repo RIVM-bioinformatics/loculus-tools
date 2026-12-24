@@ -176,6 +176,10 @@
       "types": "./src/utils/ConsensusCoordinateUtil/index.ts",
       "import": "./src/utils/ConsensusCoordinateUtil/index.ts"
     },
+    "./utils/MetadataMergeUtil": {
+      "types": "./src/utils/MetadataMergeUtil/index.ts",
+      "import": "./src/utils/MetadataMergeUtil/index.ts"
+    },
     "./utils/RecordMergerStandardConfigUtil": {
       "types": "./src/utils/RecordMergerStandardConfigUtil/index.ts",
       "import": "./src/utils/RecordMergerStandardConfigUtil/index.ts"
@@ -270,6 +274,10 @@
       "./utils/ConsensusCoordinateUtil": {
         "types": "./dist/utils/ConsensusCoordinateUtil/index.d.ts",
         "import": "./dist/utils/ConsensusCoordinateUtil/index.js"
+      },
+      "./utils/MetadataMergeUtil": {
+        "types": "./dist/utils/MetadataMergeUtil/index.d.ts",
+        "import": "./dist/utils/MetadataMergeUtil/index.js"
       },
       "./utils/RecordMergerStandardConfigUtil": {
         "types": "./dist/utils/RecordMergerStandardConfigUtil/index.d.ts",

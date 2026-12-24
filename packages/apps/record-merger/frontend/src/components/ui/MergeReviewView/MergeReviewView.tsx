@@ -1,24 +1,39 @@
+import type {
+  ChangeEvent,
+  MouseEvent,
+} from 'react';
 import {
   useCallback,
+  useEffect,
   useMemo,
+  useState,
 } from 'react';
 import {
   Alert,
   Box,
   Button,
   Chip,
+  FormControl,
+  InputLabel,
+  MenuItem,
   Paper,
+  Select,
   Table,
   TableBody,
   TableCell,
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
 } from '@mui/material';
+import type { SelectChangeEvent } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
 import { useStore } from 'zustand';
 import { ExportUtil } from '@rivm-loculus-tools/common-frontend/utils/ExportUtil';
 import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaDataUtil';
@@ -28,17 +43,52 @@ import type {
   ConsensusResult,
 } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
+import {
+  computeDifferingMetadataColumns,
+  computeSourceOptionsByColumn,
+  countUnresolvedDifferingFields,
+  getDefaultCombinedRecordId,
+  getMetadataColumns,
+} from '../../../utils/MetadataMergeUtil';
+
+import { MetadataFieldResolver } from './MetadataFieldResolver';
+import { MetadataSourceRecordRow } from './MetadataSourceRecordRow';
 
 export type MergeReviewViewProps = {
   alignmentResult: AlignmentResult;
   consensusResult: ConsensusResult;
 };
 
+type CurationFilter = 'all' | 'differing';
+
 export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeReviewViewProps) => {
   const parsedFasta = useStore(recordMergerStore, (state) => state.parsedFasta);
   const parsedMetadata = useStore(recordMergerStore, (state) => state.parsedMetadata);
   const matchKeyField = useStore(recordMergerStore, (state) => state.matchKeyField);
+  const combinedRecordId = useStore(recordMergerStore, (state) => state.combinedRecordId);
+  const mergedMetadataValues = useStore(recordMergerStore, (state) => state.mergedMetadataValues);
   const setActiveStep = useStore(recordMergerStore, (state) => state.setActiveStep);
+  const setCombinedRecordId = useStore(recordMergerStore, (state) => state.setCombinedRecordId);
+  const setMergedMetadataValue = useStore(recordMergerStore, (state) => state.setMergedMetadataValue);
+  const applySourceRecordMetadata = useStore(recordMergerStore, (state) => state.applySourceRecordMetadata);
+  const resetMergedMetadata = useStore(recordMergerStore, (state) => state.resetMergedMetadata);
+
+  const hasLoadedMetadata = Boolean(parsedMetadata?.columns && parsedMetadata.columns.length > 0);
+  const columns = useMemo(
+    () => getMetadataColumns(parsedMetadata),
+    [parsedMetadata],
+  );
+
+  const defaultCombinedId = useMemo(
+    () => getDefaultCombinedRecordId(consensusResult.selectedIds.length),
+    [consensusResult.selectedIds.length],
+  );
+
+  useEffect(() => {
+    if (!combinedRecordId && Object.keys(mergedMetadataValues).length === 0) {
+      resetMergedMetadata(consensusResult.selectedIds);
+    }
+  }, [combinedRecordId, consensusResult.selectedIds, mergedMetadataValues, resetMergedMetadata]);
 
   const sequenceMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -48,28 +98,78 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
     return map;
   }, [parsedFasta]);
 
-  const metadataColumns = useMemo(
-    () => parsedMetadata?.columns ?? [],
-    [parsedMetadata],
+  const sourceOptionsByColumn = useMemo(
+    () => computeSourceOptionsByColumn(columns, consensusResult.selectedIds, parsedMetadata, matchKeyField),
+    [columns, consensusResult.selectedIds, matchKeyField, parsedMetadata],
   );
 
-  const differingColumns = useMemo(() => {
-    const differing = new Set<string>();
-    for (const col of metadataColumns) {
-      const uniqueValues = new Set<string>();
-      for (const id of consensusResult.selectedIds) {
-        const metaRec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
-        const value = metaRec?.[col]?.trim();
-        if (value) {
-          uniqueValues.add(value);
-        }
+  const differingColumns = useMemo(
+    () => computeDifferingMetadataColumns(columns, sourceOptionsByColumn),
+    [columns, sourceOptionsByColumn],
+  );
+
+  const differingColumnSet = useMemo(
+    () => new Set(differingColumns),
+    [differingColumns],
+  );
+
+  const unresolvedCount = useMemo(
+    () => countUnresolvedDifferingFields(differingColumns, mergedMetadataValues),
+    [differingColumns, mergedMetadataValues],
+  );
+
+  const [curationFilter, setCurationFilter] = useState<CurationFilter>(
+    () => (differingColumns.length > 0 ? 'differing' : 'all'),
+  );
+  const [selectedTemplateRecordId, setSelectedTemplateRecordId] = useState('');
+
+  const displayedCurationColumns = useMemo(() => {
+    const list = curationFilter === 'differing' && differingColumns.length > 0
+      ? differingColumns
+      : columns;
+
+    // Keep a stable order (differing fields first, then shared fields) so cards never jump while editing
+    return [...list].sort((colA, colB) => {
+      const aDiff = differingColumnSet.has(colA);
+      const bDiff = differingColumnSet.has(colB);
+      if (aDiff !== bDiff) {
+        return aDiff ? -1 : 1;
       }
-      if (uniqueValues.size > 1) {
-        differing.add(col);
-      }
+      return 0;
+    });
+  }, [columns, curationFilter, differingColumnSet, differingColumns]);
+
+  const onChangeCurationFilter = useCallback((_event: MouseEvent<HTMLElement>, nextFilter: CurationFilter | null) => {
+    if (nextFilter) {
+      setCurationFilter(nextFilter);
     }
-    return differing;
-  }, [consensusResult.selectedIds, matchKeyField, metadataColumns, parsedMetadata]);
+  }, []);
+
+  const onChangeCombinedRecordId = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setCombinedRecordId(event.target.value);
+  }, [setCombinedRecordId]);
+
+  const onChangeTemplateRecord = useCallback((event: SelectChangeEvent) => {
+    const recordId = event.target.value;
+    setSelectedTemplateRecordId(recordId);
+    if (recordId) {
+      applySourceRecordMetadata(recordId);
+    }
+  }, [applySourceRecordMetadata]);
+
+  const onApplySourceRecord = useCallback((recordId: string) => {
+    setSelectedTemplateRecordId(recordId);
+    applySourceRecordMetadata(recordId);
+  }, [applySourceRecordMetadata]);
+
+  const onChangeMetadataValue = useCallback((column: string, value: string) => {
+    setMergedMetadataValue(column, value);
+  }, [setMergedMetadataValue]);
+
+  const onClickResetMetadata = useCallback(() => {
+    setSelectedTemplateRecordId('');
+    resetMergedMetadata(consensusResult.selectedIds);
+  }, [consensusResult.selectedIds, resetMergedMetadata]);
 
   const onClickBackToAlignment = useCallback(() => {
     setActiveStep('INSPECT_ALIGNMENT');
@@ -82,6 +182,16 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
   const onClickProceedToUpload = useCallback(() => {
     setActiveStep('UPLOAD_COMBINED');
   }, [setActiveStep]);
+
+  let summaryChipColor: 'success' | 'warning' = 'success';
+  let summaryChipLabel = `All ${columns.length} metadata fields consistent`;
+  if (differingColumns.length > 0 && unresolvedCount > 0) {
+    summaryChipColor = 'warning';
+    summaryChipLabel = `${unresolvedCount} of ${differingColumns.length} differing fields unresolved`;
+  } else if (differingColumns.length > 0) {
+    summaryChipColor = 'success';
+    summaryChipLabel = `All ${differingColumns.length} differing fields resolved`;
+  }
 
   return (
     <Box
@@ -131,16 +241,12 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             size={'small'}
             variant={'outlined'}
           />
-          {metadataColumns.length > 0 && (
-            <Chip
-              color={differingColumns.size > 0 ? 'warning' : 'success'}
-              label={differingColumns.size > 0
-                ? `${differingColumns.size} of ${metadataColumns.length} metadata fields differ`
-                : `All ${metadataColumns.length} metadata fields consistent`}
-              size={'small'}
-              variant={'outlined'}
-            />
-          )}
+          <Chip
+            color={summaryChipColor}
+            label={summaryChipLabel}
+            size={'small'}
+            variant={summaryChipColor === 'warning' ? 'filled' : 'outlined'}
+          />
         </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button
@@ -162,14 +268,14 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
           </Button>
         </Box>
       </Paper>
-      {metadataColumns.length === 0 && (
+      {!hasLoadedMetadata && (
         <Alert severity={'info'}>
-          {'No metadata TSV was loaded. You can still review the source record IDs below and fill in combined metadata fields in the next step.'}
+          {'No metadata TSV was loaded. Default metadata fields are shown below so you can curate the combined record metadata before uploading.'}
         </Alert>
       )}
-      {/* Full-Width Source Records Metadata Review */}
+      {/* Original Source Records vs. Live Merged Metadata Table */}
       <Paper
-        sx={{ borderRadius: 2, display: 'flex', flex: 1, flexDirection: 'column', gap: 1.5, minHeight: 0, overflow: 'hidden', p: 2 }}
+        sx={{ borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1.5, overflow: 'hidden', p: 2 }}
         variant={'outlined'}
       >
         <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
@@ -177,16 +283,16 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             sx={{ fontWeight: 700 }}
             variant={'subtitle1'}
           >
-            {'Source Records Metadata Review'}
+            {'Original Source Records vs. Merged Metadata'}
           </Typography>
           <Typography
             color={'text.secondary'}
             variant={'caption'}
           >
-            {'Shared metadata values across selected source records will be pre-filled in the upload step; differing fields are highlighted for resolution.'}
+            {'Click any cell in a differing column to pick that value, or click "Use record" to fill from an entire source record.'}
           </Typography>
         </Box>
-        <TableContainer sx={{ flex: 1, overflow: 'auto' }}>
+        <TableContainer sx={{ maxHeight: 340, overflow: 'auto' }}>
           <Table
             size={'small'}
             stickyHeader
@@ -194,7 +300,7 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             <TableHead>
               <TableRow>
                 <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  {'Sequence ID'}
+                  {'Record'}
                 </TableCell>
                 <TableCell
                   align={'right'}
@@ -202,8 +308,9 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
                 >
                   {'Length (bp)'}
                 </TableCell>
-                {metadataColumns.map((col) => {
-                  const hasDiff = differingColumns.has(col);
+                {columns.map((col) => {
+                  const hasDiff = differingColumnSet.has(col);
+                  const isResolved = Boolean(mergedMetadataValues[col]?.trim());
                   return (
                     <TableCell
                       key={col}
@@ -215,8 +322,8 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
                         </span>
                         {hasDiff && (
                           <Chip
-                            color={'warning'}
-                            label={'Differs'}
+                            color={isResolved ? 'success' : 'warning'}
+                            label={isResolved ? 'Resolved' : 'Differs'}
                             size={'small'}
                             sx={{ fontSize: '0.65rem', height: 18 }}
                             variant={'outlined'}
@@ -229,50 +336,189 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
               </TableRow>
             </TableHead>
             <TableBody>
-              {consensusResult.selectedIds.map((id) => {
-                const metaRec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
-                const seqLength = sequenceMap.get(id);
-                return (
-                  <TableRow
-                    hover
-                    key={id}
+              {consensusResult.selectedIds.map((id) => (
+                <MetadataSourceRecordRow
+                  columns={columns}
+                  differingColumnSet={differingColumnSet}
+                  key={id}
+                  mergedMetadataValues={mergedMetadataValues}
+                  metaRecord={MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField)}
+                  onApplyRecord={onApplySourceRecord}
+                  onSelectCellValue={onChangeMetadataValue}
+                  recordId={id}
+                  seqLength={sequenceMap.get(id)}
+                />
+              ))}
+              {/* Live Merged Metadata Preview Row */}
+              <TableRow
+                sx={{
+                  backgroundColor: 'action.selected',
+                  borderTop: '2px solid',
+                  borderTopColor: 'primary.main',
+                }}
+              >
+                <TableCell>
+                  <Box sx={{ alignItems: 'center', display: 'flex', gap: 1 }}>
+                    <Chip
+                      color={'primary'}
+                      label={'Merged'}
+                      size={'small'}
+                    />
+                    <Typography
+                      sx={{ fontFamily: 'monospace', fontWeight: 700, whiteSpace: 'nowrap' }}
+                      variant={'body2'}
+                    >
+                      {combinedRecordId.trim() || defaultCombinedId}
+                    </Typography>
+                  </Box>
+                </TableCell>
+                <TableCell align={'right'}>
+                  <Typography
+                    sx={{ fontFamily: 'monospace', fontWeight: 700, whiteSpace: 'nowrap' }}
+                    variant={'body2'}
                   >
-                    <TableCell>
-                      <Typography
-                        sx={{ fontFamily: 'monospace', fontWeight: 600, whiteSpace: 'nowrap' }}
-                        variant={'body2'}
-                      >
-                        {id}
-                      </Typography>
-                    </TableCell>
-                    <TableCell align={'right'}>
-                      <Typography
-                        sx={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}
-                        variant={'body2'}
-                      >
-                        {seqLength !== undefined ? seqLength.toLocaleString() : '—'}
-                      </Typography>
-                    </TableCell>
-                    {metadataColumns.map((col) => (
-                      <TableCell
-                        key={col}
-                        sx={differingColumns.has(col) ? { backgroundColor: 'action.hover' } : undefined}
-                      >
+                    {consensusResult.consensusSequence.length.toLocaleString()}
+                  </Typography>
+                </TableCell>
+                {columns.map((col) => {
+                  const mergedValue = mergedMetadataValues[col]?.trim() ?? '';
+                  const isUnresolved = differingColumnSet.has(col) && !mergedValue;
+                  return (
+                    <TableCell key={col}>
+                      {isUnresolved ? (
+                        <Chip
+                          color={'warning'}
+                          label={'Unresolved'}
+                          size={'small'}
+                          sx={{ fontSize: '0.7rem', height: 20 }}
+                          variant={'filled'}
+                        />
+                      ) : (
                         <Typography
                           noWrap
-                          sx={{ maxWidth: 220 }}
+                          sx={{ fontWeight: 700, maxWidth: 220 }}
                           variant={'body2'}
                         >
-                          {metaRec?.[col] || '—'}
+                          {mergedValue || '—'}
                         </Typography>
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                );
-              })}
+                      )}
+                    </TableCell>
+                  );
+                })}
+              </TableRow>
             </TableBody>
           </Table>
         </TableContainer>
+      </Paper>
+      {/* Interactive Merged Metadata Curation & Resolution Panel */}
+      <Paper
+        sx={{ borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 2, p: 2 }}
+        variant={'outlined'}
+      >
+        <Box
+          sx={{
+            alignItems: { md: 'center', xs: 'flex-start' },
+            display: 'flex',
+            flexDirection: { md: 'row', xs: 'column' },
+            gap: 1.5,
+            justifyContent: 'space-between',
+          }}
+        >
+          <Box>
+            <Typography
+              sx={{ fontWeight: 700 }}
+              variant={'subtitle1'}
+            >
+              {'Curate Merged Metadata'}
+            </Typography>
+            <Typography
+              color={'text.secondary'}
+              variant={'caption'}
+            >
+              {'Resolve differing fields by picking a source record value or entering custom text. All choices carry directly into the upload step.'}
+            </Typography>
+          </Box>
+          <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <FormControl
+              size={'small'}
+              sx={{ minWidth: 220 }}
+            >
+              <InputLabel id={'fill-from-source-record-label'}>
+                {'Fill from source record'}
+              </InputLabel>
+              <Select
+                label={'Fill from source record'}
+                labelId={'fill-from-source-record-label'}
+                onChange={onChangeTemplateRecord}
+                value={selectedTemplateRecordId}
+              >
+                <MenuItem value={''}>
+                  <em>
+                    {'Select a source record...'}
+                  </em>
+                </MenuItem>
+                {consensusResult.selectedIds.map((id) => (
+                  <MenuItem
+                    key={id}
+                    value={id}
+                  >
+                    {id}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            <Button
+              onClick={onClickResetMetadata}
+              size={'small'}
+              startIcon={<RestartAltIcon />}
+              variant={'outlined'}
+            >
+              {'Reset Defaults'}
+            </Button>
+            {differingColumns.length > 0 && (
+              <ToggleButtonGroup
+                exclusive
+                onChange={onChangeCurationFilter}
+                size={'small'}
+                value={curationFilter}
+              >
+                <ToggleButton
+                  sx={{ py: 0.4, textTransform: 'none' }}
+                  value={'differing'}
+                >
+                  {`Differing (${differingColumns.length})`}
+                </ToggleButton>
+                <ToggleButton
+                  sx={{ py: 0.4, textTransform: 'none' }}
+                  value={'all'}
+                >
+                  {`All Fields (${columns.length})`}
+                </ToggleButton>
+              </ToggleButtonGroup>
+            )}
+          </Box>
+        </Box>
+        <TextField
+          fullWidth
+          helperText={'FASTA header identifier for the merged sequence (automatically syncs matching ID metadata columns)'}
+          label={'Combined Sequence ID'}
+          onChange={onChangeCombinedRecordId}
+          size={'small'}
+          sx={{ maxWidth: 520 }}
+          value={combinedRecordId}
+        />
+        <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { lg: 'repeat(2, 1fr)', xs: '1fr' } }}>
+          {displayedCurationColumns.map((col) => (
+            <MetadataFieldResolver
+              column={col}
+              isDiffering={differingColumnSet.has(col)}
+              key={col}
+              onChangeValue={onChangeMetadataValue}
+              sourceOptions={sourceOptionsByColumn[col] ?? []}
+              value={mergedMetadataValues[col] ?? ''}
+            />
+          ))}
+        </Box>
       </Paper>
     </Box>
   );

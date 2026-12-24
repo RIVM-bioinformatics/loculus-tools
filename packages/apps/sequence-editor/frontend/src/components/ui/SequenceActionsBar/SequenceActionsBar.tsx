@@ -16,7 +16,7 @@ import { sequenceEditorStore } from '../../../stores/sequenceEditorStore';
 const readingFrames = [1, 2, 3] as const;
 
 type SequenceActionsBarProps = {
-  onBeforeReadingViewChange?: () => void;
+  onBeforeReadingViewChange?: (readingMode: READING_MODE, prevReadingMode: READING_MODE, readingFrame: number, prevReadingFrame: number) => void;
 };
 
 export const SequenceActionsBar = ({ onBeforeReadingViewChange }: SequenceActionsBarProps) => {
@@ -28,20 +28,20 @@ export const SequenceActionsBar = ({ onBeforeReadingViewChange }: SequenceAction
 
   const onReadingFrameChange = useCallback((frame: 1 | 2 | 3) => {
     if (readingFrame !== frame) {
-      onBeforeReadingViewChange?.();
+      onBeforeReadingViewChange?.(readingMode, readingMode, frame, readingFrame);
     }
     sequenceEditorStore.setState({ readingFrame: frame });
-  }, [onBeforeReadingViewChange, readingFrame]);
+  }, [onBeforeReadingViewChange, readingFrame, readingMode]);
   const onReadingFrameOneClick = useCallback(() => onReadingFrameChange(1), [onReadingFrameChange]);
   const onReadingFrameTwoClick = useCallback(() => onReadingFrameChange(2), [onReadingFrameChange]);
   const onReadingFrameThreeClick = useCallback(() => onReadingFrameChange(3), [onReadingFrameChange]);
 
   const onReadingModeChange = useCallback((newReadingMode: READING_MODE) => {
     if (readingMode !== newReadingMode) {
-      onBeforeReadingViewChange?.();
+      onBeforeReadingViewChange?.(newReadingMode, readingMode, readingFrame, readingFrame);
     }
     setReadingMode(newReadingMode);
-  }, [onBeforeReadingViewChange, readingMode, setReadingMode]);
+  }, [onBeforeReadingViewChange, readingFrame, readingMode, setReadingMode]);
 
   const onDiffHighlightingButtonClick = useCallback(() => {
     setIsDiffHighlightingEnabled(!isDiffHighlightingEnabled);

@@ -212,8 +212,36 @@ export const SequenceEditor = () => {
     return null;
   };
 
-  const onBeforeReadingViewChange = useCallback(() => {
-    sequenceEditorStore.getState().setSearchQuery('');
+  const onBeforeReadingViewChange = useCallback((readingMode: READING_MODE, prevReadingMode: READING_MODE, readingFrame: number, prevReadingFrame: number) => {
+    if (SequenceEditorUtil.shouldClearSearchOnReadingModeChange(readingMode, prevReadingMode)) {
+      sequenceEditorStore.getState().setSearchQuery('');
+      container.resolve(SequenceEditorEventBusService).emit('onSearch', '');
+    }
+
+    if (
+      readingMode === READING_MODE.AMINO_ACIDS
+      && readingMode === prevReadingMode
+      && readingFrame !== prevReadingFrame
+    ) {
+      const selection = selectionSubject.data;
+      const meta = metaSubject.data;
+      if (selection && meta) {
+        const alignedSelection = SequenceEditorUtil.getAminoAcidAlignedSelection(
+          selection,
+          readingFrame,
+          meta.alignmentWidth,
+        );
+        selectionSubject.next(alignedSelection);
+        selectionAnchorRef.current = getSelectionAnchor(alignedSelection);
+        initialSelectionRef.current = alignedSelection;
+        selectionDragRef.current = null;
+      }
+      return;
+    }
+
+    if (readingMode === prevReadingMode) {
+      return;
+    }
     if (!SequenceEditorUtil.shouldClearSelectionOnReadingViewChange(selectionSubject.data)) {
       return;
     }
@@ -222,7 +250,7 @@ export const SequenceEditor = () => {
     selectionAnchorRef.current = null;
     initialSelectionRef.current = null;
     selectionDragRef.current = null;
-  }, [selectionSubject]);
+  }, [metaSubject, selectionSubject]);
 
   useEffect(() => {
     const removers = [
@@ -511,6 +539,8 @@ export const SequenceEditor = () => {
           searchResultHighlightedIndex = state.searchResultHighlightedIndex;
           SequenceEditorUtil.scrollToSearchResult({
             geometry: geometrySubject.data,
+            readingFrame: state.readingFrame,
+            readingMode: state.readingMode,
             scrollContainer: scrollContainerRef.current,
             searchResult: state.searchResult,
             searchResultHighlightedIndex: state.searchResultHighlightedIndex,
@@ -551,6 +581,9 @@ export const SequenceEditor = () => {
           cachedGridRangeWithViewPortResultRef.current = null;
           updateScrollbars();
           updateVisibleRange();
+        }
+        if (SequenceEditorUtil.shouldReapplySearchOnReadingFrameChange(state.readingFrame, prevState.readingFrame)) {
+          container.resolve(SequenceEditorEventBusService).emit('onSearch', state.searchQuery);
         }
         if (state.nucleotidePalette !== prevState.nucleotidePalette || state.aminoAcidPalette !== prevState.aminoAcidPalette) {
           updateVisibleRange();
@@ -742,12 +775,25 @@ export const SequenceEditor = () => {
       if (!metaSubject.data) {
         return;
       }
-      const newSelection = SequenceEditorUtil.getMovedSelection(selectionSubject.data, direction, metaSubject.data);
+      const { readingFrame, readingMode } = sequenceEditorStore.getState();
+      const newSelection = SequenceEditorUtil.getMovedSelection(
+        selectionSubject.data,
+        direction,
+        metaSubject.data,
+        readingMode,
+        readingFrame,
+      );
       if (newSelection) {
         selectionSubject.next(newSelection);
         selectionAnchorRef.current = getSelectionAnchor(newSelection);
         if (initialSelectionRef.current) {
-          const newInitialSelection = SequenceEditorUtil.getMovedSelection(initialSelectionRef.current, direction, metaSubject.data);
+          const newInitialSelection = SequenceEditorUtil.getMovedSelection(
+            initialSelectionRef.current,
+            direction,
+            metaSubject.data,
+            readingMode,
+            readingFrame,
+          );
           initialSelectionRef.current = newInitialSelection;
         } else {
           initialSelectionRef.current = newSelection;
@@ -759,7 +805,13 @@ export const SequenceEditor = () => {
       if (!metaSubject.data || !initialSelectionRef.current || !selectionSubject.data) {
         return;
       }
-      const newSelection = SequenceEditorUtil.getExpandedSelection(selectionSubject.data, initialSelectionRef.current, direction, metaSubject.data);
+      const newSelection = SequenceEditorUtil.getExpandedSelection(
+        selectionSubject.data,
+        initialSelectionRef.current,
+        direction,
+        metaSubject.data,
+        sequenceEditorStore.getState().readingMode,
+      );
       if (newSelection) {
         selectionSubject.next(newSelection);
       }
@@ -1199,8 +1251,11 @@ export const SequenceEditor = () => {
     if (path.type !== EDITOR_PATH_PROPERTIES_TYPE.DIVIDER) {
       const shiftClickSelection = event.shiftKey
         ? SequenceEditorUtil.getShiftClickSelection({
+          alignmentWidth: metaSubject.data?.alignmentWidth,
           currentSelection: selectionSubject.data,
           endPath: path,
+          readingFrame: sequenceEditorStore.getState().readingFrame,
+          readingMode: sequenceEditorStore.getState().readingMode,
           startPath: selectionAnchorRef.current,
         })
         : undefined;
@@ -1236,7 +1291,10 @@ export const SequenceEditor = () => {
       }
 
       const selection = SequenceEditorUtil.getSelectionFromPathProperties({
+        alignmentWidth: metaSubject.data?.alignmentWidth,
         endPath: path,
+        readingFrame: sequenceEditorStore.getState().readingFrame,
+        readingMode: sequenceEditorStore.getState().readingMode,
         startPath: path,
       });
       if (!selection) {
@@ -1256,7 +1314,7 @@ export const SequenceEditor = () => {
       startLabelWidth: geometrySubject.data.labelWidth,
       startX: event.clientX,
     };
-  }, [geometrySubject, selectionSubject]);
+  }, [geometrySubject, metaSubject, selectionSubject]);
 
   const onScrollContainerMouseMove = useCallback((event: ReactMouseEvent<HTMLElement>) => {
     const canvas = canvasRef.current;
@@ -1295,7 +1353,10 @@ export const SequenceEditor = () => {
       }
 
       const selection = SequenceEditorUtil.getSelectionFromPathProperties({
+        alignmentWidth: metaSubject.data?.alignmentWidth,
         endPath: path,
+        readingFrame: sequenceEditorStore.getState().readingFrame,
+        readingMode: sequenceEditorStore.getState().readingMode,
         startPath: selectionStart,
       });
       if (selection) {
@@ -1328,7 +1389,7 @@ export const SequenceEditor = () => {
     } else {
       containerElement.style.cursor = 'default';
     }
-  }, [geometrySubject, maxLabelWidth, selectionSubject]);
+  }, [geometrySubject, maxLabelWidth, metaSubject, selectionSubject]);
 
   const onContainerMouseUp = useCallback(() => {
     labelResizeRef.current = null;

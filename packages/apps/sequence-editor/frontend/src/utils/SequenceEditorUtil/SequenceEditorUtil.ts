@@ -64,6 +64,8 @@ type SearchRenderState = {
   searchRowFlags: null | Uint8Array;
 };
 
+const AMINO_ACID_CODON_WIDTH = 3;
+
 export class SequenceEditorUtil {
 
   public static drawCanvas({
@@ -189,11 +191,14 @@ export class SequenceEditorUtil {
       const addSearchHitToFlags = (
         hit: EngineSearchResult['positions'][number],
         flags: Uint8Array,
+        query: string,
       ): void => {
-        if (!searchResult) {
-          return;
-        }
-        const hitLength = Math.max(1, searchResult.query.length);
+        const { endCol, startCol: matchStartCol } = SequenceEditorUtil.getSearchHitDisplayRange(
+          hit,
+          query,
+          cellRenderConfig.readingMode,
+          cellRenderConfig.readingFrame,
+        );
         const hitRow = hit.row - startRow;
         if (hitRow < 0 || hitRow >= rows) {
           return;
@@ -202,9 +207,9 @@ export class SequenceEditorUtil {
           flags.fill(1, hitRow * cols, (hitRow + 1) * cols);
           return;
         }
-        const hitStartCol = Math.max(startCol, hit.col);
-        const hitEndCol = Math.min(startCol + cols, hit.col + hitLength);
-        if (hitStartCol >= hitEndCol || !SequenceEditorUtil.searchHitContainsCell(hit, searchResult.query, hit.row, hitStartCol)) {
+        const hitStartCol = Math.max(startCol, matchStartCol);
+        const hitEndCol = Math.min(startCol + cols, endCol);
+        if (hitStartCol >= hitEndCol) {
           return;
         }
         const startIndex = hitRow * cols + hitStartCol - startCol;
@@ -217,18 +222,12 @@ export class SequenceEditorUtil {
         }
       };
 
-      if (searchResult && searchMatchFlags) {
-        searchResult.positions.forEach((hit) => addSearchHitToFlags(hit, searchMatchFlags));
-        searchResult.positions.forEach((hit) => {
-          if (searchRowFlags) {
-            addSearchHitToRowFlags(hit, searchRowFlags);
-          }
-        });
-        if (highlightedSearchHit && highlightedSearchMatchFlags) {
-          addSearchHitToFlags(highlightedSearchHit, highlightedSearchMatchFlags);
-          if (highlightedSearchRowFlags) {
-            addSearchHitToRowFlags(highlightedSearchHit, highlightedSearchRowFlags);
-          }
+      if (searchResult && searchMatchFlags && searchRowFlags) {
+        searchResult.positions.forEach((hit) => addSearchHitToFlags(hit, searchMatchFlags, searchResult.query));
+        searchResult.positions.forEach((hit) => addSearchHitToRowFlags(hit, searchRowFlags));
+        if (highlightedSearchHit && highlightedSearchMatchFlags && highlightedSearchRowFlags) {
+          addSearchHitToFlags(highlightedSearchHit, highlightedSearchMatchFlags, searchResult.query);
+          addSearchHitToRowFlags(highlightedSearchHit, highlightedSearchRowFlags);
         }
       }
 
@@ -417,6 +416,48 @@ export class SequenceEditorUtil {
     return editorAssembly;
   }
 
+  public static getAminoAcidAlignedSelection(
+    selection: EditorSelection,
+    readingFrame: number,
+    alignmentWidth: number,
+  ): EditorSelection {
+    const cells = selection.cells;
+    if (cells) {
+      const { endCol, startCol } = SequenceEditorUtil.getCodonAlignedColumnRange(
+        cells.startCol,
+        cells.endCol,
+        readingFrame,
+        alignmentWidth,
+      );
+      return {
+        cells: {
+          ...cells,
+          endCol,
+          startCol,
+        },
+      };
+    }
+
+    const cols = selection.cols;
+    if (cols) {
+      const alignedCols = new Set<number>();
+      cols.forEach((col) => {
+        const { endCol, startCol } = SequenceEditorUtil.getCodonAlignedColumnRange(
+          col,
+          col,
+          readingFrame,
+          alignmentWidth,
+        );
+        for (let alignedCol = startCol; alignedCol <= endCol; alignedCol++) {
+          alignedCols.add(alignedCol);
+        }
+      });
+      return { cols: [...alignedCols].sort((firstCol, secondCol) => firstCol - secondCol) };
+    }
+
+    return selection;
+  }
+
   public static getDiffHighlightingResult({
     cellCharacter,
     isEnabled,
@@ -455,7 +496,14 @@ export class SequenceEditorUtil {
       : alignmentWidth;
   }
 
-  public static getExpandedSelection(currentSelection: EditorSelection, initialSelection: EditorSelection, direction: EDITOR_DIRECTION, metaData: EngineMeta): EditorSelection | null {
+  public static getExpandedSelection(
+    currentSelection: EditorSelection,
+    initialSelection: EditorSelection,
+    direction: EDITOR_DIRECTION,
+    metaData: EngineMeta,
+    readingMode: READING_MODE = READING_MODE.NUCLEOTIDE,
+  ): EditorSelection | null {
+    const columnStep = readingMode === READING_MODE.AMINO_ACIDS ? AMINO_ACID_CODON_WIDTH : 1;
     const cells = currentSelection.cells;
     if (cells) {
       if (direction === EDITOR_DIRECTION.LEFT) {
@@ -463,9 +511,12 @@ export class SequenceEditorUtil {
         if (!initialCells) {
           return null;
         }
-        const expandsLeft = cells.startCol < initialCells.startCol || cells.endCol <= initialCells.startCol;
-        const nextStartCol = expandsLeft ? cells.startCol - 1 : cells.startCol;
-        const endCol = expandsLeft ? cells.endCol : cells.endCol - 1;
+        const sameColumnRange = cells.startCol === initialCells.startCol && cells.endCol === initialCells.endCol;
+        const expandsLeft = cells.startCol < initialCells.startCol
+          || cells.endCol <= initialCells.startCol
+          || (columnStep > 1 && sameColumnRange);
+        const nextStartCol = expandsLeft ? cells.startCol - columnStep : cells.startCol;
+        const endCol = expandsLeft ? cells.endCol : cells.endCol - columnStep;
         if (nextStartCol < 0) {
           return null;
         }
@@ -482,8 +533,8 @@ export class SequenceEditorUtil {
         if (!initialCells) {
           return null;
         }
-        const startCol = cells.startCol < initialCells.startCol ? cells.startCol + 1 : cells.startCol;
-        const endCol = cells.startCol < initialCells.startCol ? cells.endCol : cells.endCol + 1;
+        const startCol = cells.startCol < initialCells.startCol ? cells.startCol + columnStep : cells.startCol;
+        const endCol = cells.startCol < initialCells.startCol ? cells.endCol : cells.endCol + columnStep;
         if (endCol >= metaData.alignmentWidth) {
           return null;
         }
@@ -544,6 +595,33 @@ export class SequenceEditorUtil {
         return null;
       }
       const initialMin = Math.min(...initialCols);
+      if (columnStep > 1) {
+        const initialMax = Math.max(...initialCols);
+        if (direction === EDITOR_DIRECTION.LEFT) {
+          if (min < initialMin) {
+            return min >= columnStep
+              ? { cols: [...Array.from({ length: columnStep }, (_, index) => min - columnStep + index), ...cols] }
+              : null;
+          }
+          if (max > initialMax) {
+            return cols.length > columnStep ? { cols: cols.slice(0, -columnStep) } : null;
+          }
+          return min >= columnStep
+            ? { cols: [...Array.from({ length: columnStep }, (_, index) => min - columnStep + index), ...cols] }
+            : null;
+        }
+        if (max > initialMax) {
+          return max + columnStep < metaData.alignmentWidth
+            ? { cols: [...cols, ...Array.from({ length: columnStep }, (_, index) => max + index + 1)] }
+            : null;
+        }
+        if (min < initialMin) {
+          return cols.length > columnStep ? { cols: cols.slice(columnStep) } : null;
+        }
+        return max + columnStep < metaData.alignmentWidth
+          ? { cols: [...cols, ...Array.from({ length: columnStep }, (_, index) => max + index + 1)] }
+          : null;
+      }
       if (direction === EDITOR_DIRECTION.LEFT) {
         if (max > initialMin) {
           return { cols: cols.slice(0, -1) };
@@ -696,33 +774,45 @@ export class SequenceEditorUtil {
     return null;
   }
 
-  public static getMovedSelection(selection: EditorSelection | null, direction: EDITOR_DIRECTION, metaData: EngineMeta | null): EditorSelection | null {
+  public static getMovedSelection(
+    selection: EditorSelection | null,
+    direction: EDITOR_DIRECTION,
+    metaData: EngineMeta | null,
+    readingMode: READING_MODE = READING_MODE.NUCLEOTIDE,
+    readingFrame: number = 1,
+  ): EditorSelection | null {
     if (!selection || !metaData) {
       return null;
     }
 
+    const isHorizontal = direction === EDITOR_DIRECTION.LEFT || direction === EDITOR_DIRECTION.RIGHT;
     const offset = direction === EDITOR_DIRECTION.LEFT || direction === EDITOR_DIRECTION.UP ? -1 : 1;
-    const canMove = (min: number, max: number, limit: number): boolean => (
-      offset < 0 ? min > 0 : max < limit - 1
-    );
+    const columnOffset = isHorizontal && readingMode === READING_MODE.AMINO_ACIDS
+      ? offset * AMINO_ACID_CODON_WIDTH
+      : offset;
 
     const cells = selection.cells;
     if (cells) {
       if (direction === EDITOR_DIRECTION.LEFT || direction === EDITOR_DIRECTION.RIGHT) {
-        if (!canMove(cells.startCol, cells.endCol, metaData.alignmentWidth)) {
+        if (
+          cells.startCol + columnOffset < 0
+          || cells.endCol + columnOffset >= metaData.alignmentWidth
+        ) {
           return null;
         }
-        return {
+        const movedSelection: EditorSelection = {
           cells: {
-            endCol: cells.endCol + offset,
+            endCol: cells.endCol + columnOffset,
             endRow: cells.endRow,
-            startCol: cells.startCol + offset,
+            startCol: cells.startCol + columnOffset,
             startRow: cells.startRow,
           },
         };
+        return readingMode === READING_MODE.AMINO_ACIDS
+          ? SequenceEditorUtil.getAminoAcidAlignedSelection(movedSelection, readingFrame, metaData.alignmentWidth)
+          : movedSelection;
       }
-
-      if (!canMove(cells.startRow, cells.endRow, metaData.sequenceCount)) {
+      if (offset < 0 ? cells.startRow <= 0 : cells.endRow >= metaData.sequenceCount - 1) {
         return null;
       }
       return {
@@ -742,8 +832,16 @@ export class SequenceEditorUtil {
       }
       const min = Math.min(...cols);
       const max = Math.max(...cols);
-      if (!canMove(min, max, metaData.alignmentWidth)) {
+      if (offset < 0 ? min <= 0 : max >= metaData.alignmentWidth - 1) {
         return null;
+      }
+      if (isHorizontal && readingMode === READING_MODE.AMINO_ACIDS) {
+        if (min + columnOffset < 0 || max + columnOffset >= metaData.alignmentWidth) {
+          return null;
+        }
+        return SequenceEditorUtil.getAminoAcidAlignedSelection({
+          cols: cols.map(col => col + columnOffset),
+        }, readingFrame, metaData.alignmentWidth);
       }
       return { cols: cols.map(col => col + offset) };
     }
@@ -758,7 +856,6 @@ export class SequenceEditorUtil {
 
     return null;
   }
-
 
   public static getMutateArguments(selection: EditorSelection | null, metaData: EngineMeta, offset: number = 0): { columns: number[]; rows: number[] } | undefined {
     const cells = selection?.cells;
@@ -1017,8 +1114,25 @@ export class SequenceEditorUtil {
       .join('');
   }
 
-  public static getSelectionFromPathProperties(params: { endPath: EditorPathProperties; startPath: EditorPathProperties }): EditorSelection | undefined {
-    const { endPath, startPath } = params;
+  public static getSelectionFromPathProperties(params: {
+    alignmentWidth?: number;
+    endPath: EditorPathProperties;
+    readingFrame?: number;
+    readingMode?: READING_MODE;
+    startPath: EditorPathProperties;
+  }): EditorSelection | undefined {
+    const {
+      alignmentWidth,
+      endPath,
+      readingFrame = 1,
+      readingMode = READING_MODE.NUCLEOTIDE,
+      startPath,
+    } = params;
+    const alignSelection = (selection: EditorSelection): EditorSelection => (
+      readingMode === READING_MODE.AMINO_ACIDS && alignmentWidth !== undefined
+        ? SequenceEditorUtil.getAminoAcidAlignedSelection(selection, readingFrame, alignmentWidth)
+        : selection
+    );
 
     if (startPath.type === EDITOR_PATH_PROPERTIES_TYPE.RULER && (
       endPath.type === EDITOR_PATH_PROPERTIES_TYPE.RULER ||
@@ -1026,20 +1140,20 @@ export class SequenceEditorUtil {
     )) {
       const startCol = Math.min(startPath.col, endPath.col);
       const endCol = Math.max(startPath.col, endPath.col);
-      return {
+      return alignSelection({
         cols: Array.from({ length: endCol - startCol + 1 }, (_, index) => startCol + index),
-      };
+      });
     }
 
     if (startPath.type === EDITOR_PATH_PROPERTIES_TYPE.CELL && endPath.type === EDITOR_PATH_PROPERTIES_TYPE.CELL) {
-      return {
+      return alignSelection({
         cells: {
           endCol: Math.max(startPath.col, endPath.col),
           endRow: Math.max(startPath.row, endPath.row),
           startCol: Math.min(startPath.col, endPath.col),
           startRow: Math.min(startPath.row, endPath.row),
         },
-      };
+      });
     }
 
     if (startPath.type === EDITOR_PATH_PROPERTIES_TYPE.LABEL && endPath.type === EDITOR_PATH_PROPERTIES_TYPE.LABEL) {
@@ -1054,11 +1168,21 @@ export class SequenceEditorUtil {
   }
 
   public static getShiftClickSelection(params: {
+    alignmentWidth?: number;
     currentSelection: EditorSelection | null;
     endPath: EditorPathProperties;
+    readingFrame?: number;
+    readingMode?: READING_MODE;
     startPath: EditorPathProperties | null;
   }): EditorSelection | undefined {
-    const { currentSelection, endPath, startPath } = params;
+    const {
+      alignmentWidth,
+      currentSelection,
+      endPath,
+      readingFrame,
+      readingMode,
+      startPath,
+    } = params;
     if (!currentSelection || !startPath) {
       return undefined;
     }
@@ -1068,7 +1192,13 @@ export class SequenceEditorUtil {
       startPath.type === EDITOR_PATH_PROPERTIES_TYPE.LABEL &&
       endPath.type === EDITOR_PATH_PROPERTIES_TYPE.LABEL
     ) {
-      return SequenceEditorUtil.getSelectionFromPathProperties({ endPath, startPath });
+      return SequenceEditorUtil.getSelectionFromPathProperties({
+        alignmentWidth,
+        endPath,
+        readingFrame,
+        readingMode,
+        startPath,
+      });
     }
 
     if (
@@ -1076,7 +1206,13 @@ export class SequenceEditorUtil {
       startPath.type === EDITOR_PATH_PROPERTIES_TYPE.RULER &&
       (endPath.type === EDITOR_PATH_PROPERTIES_TYPE.RULER || endPath.type === EDITOR_PATH_PROPERTIES_TYPE.CELL)
     ) {
-      return SequenceEditorUtil.getSelectionFromPathProperties({ endPath, startPath });
+      return SequenceEditorUtil.getSelectionFromPathProperties({
+        alignmentWidth,
+        endPath,
+        readingFrame,
+        readingMode,
+        startPath,
+      });
     }
 
     return undefined;
@@ -1236,32 +1372,63 @@ export class SequenceEditorUtil {
 
   public static scrollToSearchResult(params: {
     geometry: GridGeometry;
+    readingFrame: number;
+    readingMode: READING_MODE;
     scrollContainer: null | Pick<HTMLDivElement, 'scrollLeft' | 'scrollTo' | 'scrollTop'>;
     searchResult: EngineSearchResult | null;
     searchResultHighlightedIndex: null | number;
   }): void {
     const {
       geometry,
+      readingFrame,
+      readingMode,
       scrollContainer,
       searchResult,
       searchResultHighlightedIndex,
     } = params;
-    const searchHit = searchResult && searchResultHighlightedIndex !== null
-      ? SequenceEditorUtil.searchHitAt(searchResult, searchResultHighlightedIndex)
-      : null;
+    if (!searchResult || searchResultHighlightedIndex === null) {
+      return;
+    }
+
+    const searchHit = SequenceEditorUtil.searchHitAt(searchResult, searchResultHighlightedIndex);
     if (!searchHit) {
       return;
     }
+    const { startCol } = SequenceEditorUtil.getSearchHitDisplayRange(searchHit, searchResult.query, readingMode, readingFrame);
     SequenceEditorUtil.scrollToPosition({
       geometry,
       scrollContainer,
-      x: searchHit.col + 1,
+      x: startCol + 1,
       y: searchHit.row + 1,
     });
   }
 
+  public static shouldClearSearchOnReadingModeChange(readingMode: READING_MODE, prevReadingMode: READING_MODE): boolean {
+    if (readingMode === prevReadingMode) {
+      return false;
+    }
+
+    const isNucleotideMode = (mode: READING_MODE) => (
+      mode === READING_MODE.NUCLEOTIDE
+      || mode === READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS
+    );
+    const isAminoAcidMode = (mode: READING_MODE) => (
+      mode === READING_MODE.AMINO_ACIDS
+      || mode === READING_MODE.AMINO_ACIDS_CONDENSED
+    );
+
+    return !(
+      (isNucleotideMode(readingMode) && isNucleotideMode(prevReadingMode))
+      || (isAminoAcidMode(readingMode) && isAminoAcidMode(prevReadingMode))
+    );
+  }
+
   public static shouldClearSelectionOnReadingViewChange(selection: EditorSelection | null): boolean {
     return selection?.cells !== undefined || Boolean(selection?.cols?.length);
+  }
+
+  public static shouldReapplySearchOnReadingFrameChange(readingFrame: number, prevReadingFrame: number): boolean {
+    return readingFrame !== prevReadingFrame;
   }
 
   /**
@@ -1288,16 +1455,19 @@ export class SequenceEditorUtil {
     cols,
     context,
     editorAssembly,
+    gridStart,
     highlightedSearchMatchFlags,
     highlightedSearchMatchPath,
     highlightedSearchRowFlags,
     isCellSelected,
     row,
+    scrollLeft,
     searchMatchFlags,
     searchMatchPath,
     searchRowFlags,
     startCol,
     startRow,
+    viewportWidth,
     x,
     y,
   }: {
@@ -1309,16 +1479,19 @@ export class SequenceEditorUtil {
     cols: number;
     context: CanvasRenderingContext2D;
     editorAssembly: EditorAssembly;
+    gridStart: number;
     highlightedSearchMatchFlags: null | Uint8Array;
     highlightedSearchMatchPath: null | Path2D;
     highlightedSearchRowFlags: null | Uint8Array;
     isCellSelected: (row: number, col: number) => boolean;
     row: number;
+    scrollLeft: number;
     searchMatchFlags: null | Uint8Array;
     searchMatchPath: null | Path2D;
     searchRowFlags: null | Uint8Array;
     startCol: number;
     startRow: number;
+    viewportWidth: number;
     x: number;
     y: number;
   }): { hasHighlightedSearchMatches: boolean; hasSearchMatches: boolean } {
@@ -1337,7 +1510,7 @@ export class SequenceEditorUtil {
     let cellBackground = colors.background;
     if (colorByte === undefined) {
       cellBackground = '#e9eef2';
-    } else if (colorByte === (' '.codePointAt(0) ?? 32)) {
+    } else if (colorByte === ' '.charCodeAt(0)) {
       cellBackground = '#f7f8f9';
     }
     let cellForeground = colors.foreground;
@@ -1348,6 +1521,52 @@ export class SequenceEditorUtil {
     const cellIndex = row * cols + col;
     const matchesSearch = searchMatchFlags?.[cellIndex] === 1;
     const matchesHighlightedSearch = highlightedSearchMatchFlags?.[cellIndex] === 1;
+    let searchOutlineX = x;
+    let searchOutlineWidth = cellWidth;
+    let shouldDrawSearchOutline = matchesSearch;
+    let visibleSearchGroupStartCol = cellCol;
+    let visibleSearchGroupEndCol = cellCol + 1;
+    if (
+      matchesSearch
+      && cellRenderConfig.readingMode === READING_MODE.AMINO_ACIDS
+      && searchRowFlags?.[row] !== 1
+    ) {
+      const frameOffset = cellRenderConfig.readingFrame - 1;
+      const groupStartCol = cellCol < frameOffset
+        ? 0
+        : frameOffset + Math.floor((cellCol - frameOffset) / 3) * 3;
+      const maxGroupWidth = cellCol < frameOffset ? frameOffset : 3;
+      let groupWidth = 0;
+      while (groupWidth < maxGroupWidth && groupStartCol + groupWidth < cellRenderConfig.meta.alignmentWidth) {
+        const overlayByte = SequenceEditorUtil.getCellOverlayByte({
+          aminoAcidCodonOverlay: cellRenderConfig.aminoAcidCodonOverlay,
+          cellCol: groupStartCol + groupWidth,
+          cellRow,
+          meta: cellRenderConfig.meta,
+        });
+        if (overlayByte === undefined || overlayByte === ' '.charCodeAt(0)) {
+          break;
+        }
+        groupWidth++;
+      }
+
+      const firstVisibleCol = Math.max(startCol, Math.floor(scrollLeft / cellWidth), groupStartCol);
+      const endVisibleCol = Math.min(
+        startCol + cols,
+        Math.floor((viewportWidth - gridStart + scrollLeft) / cellWidth) + 1,
+        groupStartCol + groupWidth,
+      );
+      visibleSearchGroupStartCol = firstVisibleCol;
+      visibleSearchGroupEndCol = endVisibleCol;
+      shouldDrawSearchOutline = cellCol === firstVisibleCol && firstVisibleCol < endVisibleCol;
+      if (shouldDrawSearchOutline) {
+        searchOutlineX = Math.max(gridStart, x);
+        searchOutlineWidth = Math.min(
+          viewportWidth,
+          gridStart + endVisibleCol * cellWidth - scrollLeft,
+        ) - searchOutlineX;
+      }
+    }
     const rectanglePath = new Path2D();
     rectanglePath.rect(x, y, cellWidth, cellHeight);
     rectanglePath.closePath();
@@ -1362,7 +1581,24 @@ export class SequenceEditorUtil {
     const fillRight = Math.ceil(x + cellWidth);
     const fillBottom = Math.ceil(y + cellHeight);
     context.fillRect(fillX, fillY, fillRight - fillX, fillBottom - fillY);
-    if (matchesHighlightedSearch || highlightedSearchRowFlags?.[row] === 1) {
+    const isHighlightedAminoAcidMatch = matchesHighlightedSearch
+      && cellRenderConfig.readingMode === READING_MODE.AMINO_ACIDS
+      && searchRowFlags?.[row] !== 1;
+    if (isHighlightedAminoAcidMatch) {
+      if (cellCol >= visibleSearchGroupStartCol && cellCol < visibleSearchGroupEndCol) {
+        const highlightLeft = cellCol === visibleSearchGroupStartCol ? Math.max(gridStart, x) + 2 : x;
+        const highlightRight = cellCol === visibleSearchGroupEndCol - 1
+          ? Math.min(viewportWidth, x + cellWidth) - 2
+          : x + cellWidth;
+        context.fillStyle = 'rgba(255, 193, 7, 0.35)';
+        context.fillRect(
+          highlightLeft,
+          y + 2,
+          Math.max(0, highlightRight - highlightLeft),
+          Math.max(0, cellHeight - 4),
+        );
+      }
+    } else if (matchesHighlightedSearch || highlightedSearchRowFlags?.[row] === 1) {
       context.fillStyle = 'rgba(255, 193, 7, 0.35)';
       context.fillRect(x + 2, y + 2, Math.max(0, cellWidth - 4), Math.max(0, cellHeight - 4));
     }
@@ -1371,11 +1607,11 @@ export class SequenceEditorUtil {
     context.textBaseline = 'middle';
     context.fillText(label, x + cellWidth / 2, y + cellHeight / 2);
     let hasHighlightedSearchMatches = false;
-    if ((matchesSearch || searchRowFlags?.[row] === 1) && searchMatchPath) {
-      searchMatchPath.rect(x + 0.5, y + 0.5, cellWidth - 1, cellHeight - 1);
+    if ((matchesSearch || searchRowFlags?.[row] === 1) && searchMatchPath && shouldDrawSearchOutline) {
+      searchMatchPath.rect(searchOutlineX + 0.5, y + 0.5, searchOutlineWidth - 1, cellHeight - 1);
       if ((matchesHighlightedSearch || highlightedSearchRowFlags?.[row] === 1) && highlightedSearchMatchPath) {
         hasHighlightedSearchMatches = true;
-        highlightedSearchMatchPath.rect(x + 1, y + 1, cellWidth - 2, cellHeight - 2);
+        highlightedSearchMatchPath.rect(searchOutlineX + 1, y + 1, searchOutlineWidth - 2, cellHeight - 2);
       }
     }
     return {
@@ -1453,16 +1689,19 @@ export class SequenceEditorUtil {
           cols,
           context,
           editorAssembly,
+          gridStart,
           highlightedSearchMatchFlags,
           highlightedSearchMatchPath,
           highlightedSearchRowFlags,
           isCellSelected,
           row,
+          scrollLeft,
           searchMatchFlags,
           searchMatchPath,
           searchRowFlags,
           startCol,
           startRow,
+          viewportWidth,
           x,
           y,
         });
@@ -1685,6 +1924,26 @@ export class SequenceEditorUtil {
     };
   }
 
+  private static getCodonAlignedColumnRange(
+    startCol: number,
+    endCol: number,
+    readingFrame: number,
+    alignmentWidth: number,
+  ): { endCol: number; startCol: number } {
+    const frameOffset = readingFrame - 1;
+    const alignedStartCol = startCol < frameOffset
+      ? 0
+      : frameOffset + Math.floor((startCol - frameOffset) / AMINO_ACID_CODON_WIDTH) * AMINO_ACID_CODON_WIDTH;
+    const alignedEndCol = endCol < frameOffset
+      ? frameOffset + AMINO_ACID_CODON_WIDTH - 1
+      : frameOffset + Math.floor((endCol - frameOffset) / AMINO_ACID_CODON_WIDTH) * AMINO_ACID_CODON_WIDTH + AMINO_ACID_CODON_WIDTH - 1;
+
+    return {
+      endCol: Math.min(alignedEndCol, alignmentWidth - 1),
+      startCol: alignedStartCol,
+    };
+  }
+
   private static getDiffCellRenderData({
     diffHighlightingResult,
     label,
@@ -1702,7 +1961,7 @@ export class SequenceEditorUtil {
 
     const isMissingReference = diffHighlightingResult.kind === 'missing';
     const marker = isMissingReference ? NucleotideSymbol.GAP : NucleotideSymbol.NO_DIFF;
-    const markerByte = marker.codePointAt(0) ?? 0;
+    const markerByte = marker.charCodeAt(0);
     const shouldShowDiffLabel = isMissingReference
       || readingMode !== READING_MODE.AMINO_ACIDS
       || labelByte !== undefined;
@@ -1746,7 +2005,7 @@ export class SequenceEditorUtil {
 
     if (
       referenceNucleotideByte === undefined
-      || referenceNucleotideByte === (' '.codePointAt(0) ?? 32)
+      || referenceNucleotideByte === ' '.charCodeAt(0)
       || referenceByte === undefined
     ) {
       return undefined;
@@ -1755,21 +2014,34 @@ export class SequenceEditorUtil {
     return String.fromCodePoint(referenceByte);
   }
 
-  private static searchHitAt(result: null | SearchResult, index: number): null | SearchMatch {
-    return result?.positions[index] ?? null;
-  }
-
-  private static searchHitContainsCell(
+  private static getSearchHitDisplayRange(
     hit: SearchMatch,
     query: string,
-    row: number,
-    col: number,
-  ): boolean {
-    return (
-      hit.matrix_type === MATRIX_TYPE.NUCLEOTIDE
-      && hit.row === row
-      && col >= hit.col
-      && col < hit.col + Math.max(1, query.length)
-    );
+    readingMode: READING_MODE,
+    readingFrame: number,
+  ): { endCol: number; startCol: number } {
+    const queryLength = Math.max(1, query.length);
+    if (hit.matrix_type !== MATRIX_TYPE.AMINO_ACID || readingMode !== READING_MODE.AMINO_ACIDS) {
+      return {
+        endCol: hit.col + queryLength,
+        startCol: hit.col,
+      };
+    }
+
+    const frameOffset = readingFrame - 1;
+    const leadingAminoAcidCount = Math.ceil(frameOffset / 3);
+    const hitEndCol = hit.col + queryLength;
+    return {
+      endCol: hitEndCol <= leadingAminoAcidCount
+        ? frameOffset
+        : frameOffset + (hitEndCol - leadingAminoAcidCount) * 3,
+      startCol: hit.col < leadingAminoAcidCount
+        ? 0
+        : frameOffset + (hit.col - leadingAminoAcidCount) * 3,
+    };
+  }
+
+  private static searchHitAt(result: null | SearchResult, index: number): null | SearchMatch {
+    return result?.positions[index] ?? null;
   }
 }

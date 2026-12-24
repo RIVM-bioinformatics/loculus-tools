@@ -198,13 +198,6 @@ impl MsaEngine {
         reading_mode: ReadingMode,
         reading_frame: u8,
     ) -> Result<JsValue, JsValue> {
-        console_log!(
-            "Starting search with query: {}\nReading mode: {:?}\nReading frame: {:?}",
-            query,
-            reading_mode,
-            reading_frame
-        );
-
         if query.is_empty() {
             return serde_wasm_bindgen::to_value(&SearchResult::empty(&query))
                 .map_err(|e| JsValue::from_str(&e.to_string()));
@@ -216,8 +209,6 @@ impl MsaEngine {
         let combined_result = self
             .orchestrate_search(&query, reading_mode, reading_frame)
             .map_err(JsValue::from)?;
-
-        console_log!("Number of matches: {}", combined_result.num_matches);
 
         serde_wasm_bindgen::to_value(&combined_result)
             .map_err(|e| JsValue::from_str(&e.to_string()))

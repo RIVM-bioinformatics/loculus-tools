@@ -54,6 +54,29 @@ export default defineConfig({
     {
       configureServer: (server) => {
         server.middlewares.use((request, response, next) => {
+          if (
+            request.method === 'GET' &&
+            /^\/sarscov2\/sample\/referenceGenome(?:\?.*)?$/.test(request.url ?? '')
+          ) {
+            const fasta = readFileSync(
+              resolve(import.meta.dirname, 'public/sample-data/sarscov2_reference.fasta'),
+              'utf8',
+            );
+            const [header, ...sequenceLines] = fasta.trim().split(/\r?\n/);
+            response.statusCode = 200;
+            response.setHeader('Content-Type', 'application/json');
+            response.end(JSON.stringify({
+              genes: [],
+              nucleotideSequences: [
+                {
+                  name: header.replace(/^>/, '').split(/\s/, 1)[0],
+                  sequence: sequenceLines.join(''),
+                },
+              ],
+            }));
+            return;
+          }
+
           if (request.method !== 'POST' || !/^\/[^/]+\/submit(?:\?.*)?$/.test(request.url ?? '')) {
             next();
             return;
@@ -66,7 +89,7 @@ export default defineConfig({
           }, submitMockDelayMs);
         });
       },
-      name: 'record-merger-demo-submit-mock',
+      name: 'record-merger-demo-loculus-api-mock',
     },
   ],
   resolve: {
@@ -91,7 +114,7 @@ export default defineConfig({
       cert: readFileSync(resolve(gitRootPath, 'cert', 'cert.pem')),
       key: readFileSync(resolve(gitRootPath, 'cert', 'key.pem')),
     } : undefined,
-    open: '/?auth-endpoint=http://localhost:8080/&auth-realm=loculus-tools&auth-client-id=backend-client&return-url=https://localhost:5022&organism=sarscov2',
+    open: '/?auth-endpoint=http://localhost:8080/&auth-realm=loculus-tools&auth-client-id=backend-client&api-url=https://localhost:5022&return-url=https://localhost:5022&source-organism=sarscov2&target-organisms=sarscov2-curated%2Csarscov2-uncurated',
     port: 5022,
   },
   test: {

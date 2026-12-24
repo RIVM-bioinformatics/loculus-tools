@@ -8,24 +8,28 @@ import {
 import {
   buildInitialMergedMetadataValues,
   buildMergedMetadataFromSourceRecord,
+  buildMergedSubmissionPayload,
   computeDifferingMetadataColumns,
   computeSourceOptionsByColumn,
   countUnresolvedDifferingFields,
   getDefaultCombinedRecordId,
+  getMetadataColumns,
+  resolveSourceSubmissionIds,
 } from './MetadataMergeUtil';
 
 const createMockMetadata = () => MetaDataUtil.parseTsv([
-  'sampleId\tcountry\tregion\tcollectionDate',
-  'seq_1\tNetherlands\tUtrecht\t2024-03-01',
-  'seq_2\tNetherlands\tNorth Holland\t2024-03-05',
-  'seq_3\tNetherlands\t\t2024-03-01',
+  'sampleId\tsubmissionId\taccessionVersion\tGroupID\tcountry\tregion\tcollectionDate\tgenotype',
+  'seq_1\tsub_1\tACC.1\t42\tNetherlands\tUtrecht\t2024-03-01\tD8',
+  'seq_2\tsub_2\tACC.2\t42\tNetherlands\tNorth Holland\t2024-03-05\tD8',
+  'seq_3\tsub_3\tACC.3\t42\tNetherlands\t\t2024-03-01\tD8',
 ].join('\n'));
 
 describe('MetadataMergeUtil', () => {
   it('groups unique source values per column with record attribution and identifies differing columns', () => {
     const metadata = createMockMetadata();
+    const columns = getMetadataColumns(metadata);
     const options = computeSourceOptionsByColumn(
-      metadata.columns,
+      columns,
       ['seq_1', 'seq_2', 'seq_3'],
       metadata,
       'sampleId',
@@ -43,7 +47,12 @@ describe('MetadataMergeUtil', () => {
       { recordIds: ['seq_2'], value: 'North Holland' },
     ]);
 
-    expect(computeDifferingMetadataColumns(metadata.columns, options)).toEqual([
+    expect(columns).not.toContain('accessionVersion');
+    expect(columns).not.toContain('genotype');
+    expect(columns).toContain('submissionId');
+    expect(columns).toContain('groupId');
+    expect(columns).not.toContain('GroupID');
+    expect(computeDifferingMetadataColumns(columns, options)).toEqual([
       'sampleId',
       'region',
       'collectionDate',
@@ -52,50 +61,98 @@ describe('MetadataMergeUtil', () => {
 
   it('pre-fills shared values and default combined ID while leaving differing non-ID fields unresolved', () => {
     const metadata = createMockMetadata();
+    const columns = getMetadataColumns(metadata);
     const options = computeSourceOptionsByColumn(
-      metadata.columns,
+      columns,
       ['seq_1', 'seq_2'],
       metadata,
       'sampleId',
     );
-    const defaultId = getDefaultCombinedRecordId(2);
-    const initial = buildInitialMergedMetadataValues(metadata.columns, options, defaultId);
+    const sourceIds = resolveSourceSubmissionIds(['seq_1', 'seq_2'], metadata, 'sampleId');
+    const defaultId = getDefaultCombinedRecordId(sourceIds);
+    const initial = buildInitialMergedMetadataValues(columns, options, sourceIds);
 
     expect(initial).toEqual({
       collectionDate: '',
       country: 'Netherlands',
+      groupId: '42',
       region: '',
-      sampleId: 'merged_consensus_2_records',
+      sampleId: '',
+      sequencingBarcode: 'merged_sub_1_sub_2',
+      submissionId: 'merged_sub_1_sub_2',
     });
 
-    const differing = computeDifferingMetadataColumns(metadata.columns, options);
-    expect(countUnresolvedDifferingFields(differing, initial)).toBe(2);
+    expect(defaultId).toBe('merged_sub_1_sub_2');
+    const differing = computeDifferingMetadataColumns(columns, options);
+    expect(countUnresolvedDifferingFields(differing, initial)).toBe(3);
 
-    const resolved = { ...initial, collectionDate: '2024-03-01', region: 'Utrecht' };
+    const resolved = {
+      ...initial,
+      collectionDate: '2024-03-01',
+      region: 'Utrecht',
+      sampleId: 'seq_1',
+    };
     expect(countUnresolvedDifferingFields(differing, resolved)).toBe(0);
   });
 
   it('applies metadata from a chosen source record while preserving the combined record ID', () => {
     const metadata = createMockMetadata();
+    const columns = getMetadataColumns(metadata);
+    const sourceRecordIds = ['seq_1', 'seq_2'];
+    const sourceIds = resolveSourceSubmissionIds(sourceRecordIds, metadata, 'sampleId');
+    const options = computeSourceOptionsByColumn(columns, sourceRecordIds, metadata, 'sampleId');
     const current = {
       collectionDate: '',
       country: 'Netherlands',
       region: '',
       sampleId: 'custom_combined_id',
+      submissionId: 'merged_sub_1_sub_2',
     };
 
     const filled = buildMergedMetadataFromSourceRecord(
-      metadata.columns,
+      columns,
       metadata.records[1],
       current,
-      'custom_combined_id',
+      sourceIds,
+      options,
     );
 
     expect(filled).toEqual({
       collectionDate: '2024-03-05',
       country: 'Netherlands',
+      groupId: '42',
       region: 'North Holland',
-      sampleId: 'custom_combined_id',
+      sampleId: 'seq_2',
+      sequencingBarcode: 'merged_sub_1_sub_2',
+      submissionId: 'merged_sub_1_sub_2',
     });
+  });
+
+  it('uses the same composite submission ID in FASTA and metadata payloads and drops generated fields', () => {
+    const metadata = createMockMetadata();
+    const columns = getMetadataColumns(metadata);
+    const sourceIds = ['123e4567-e89b-12d3-a456-426614174000', 'sample/second'];
+    const initial = buildInitialMergedMetadataValues(
+      columns,
+      computeSourceOptionsByColumn(columns, sourceIds, metadata, 'sampleId'),
+      sourceIds,
+    );
+    const payload = buildMergedSubmissionPayload({
+      columns,
+      mergedValues: {
+        ...initial,
+        country: 'Netherlands',
+        groupId: '42',
+      },
+      sequence: 'ACGT',
+      sourceIds,
+    });
+
+    expect(payload.submissionId).toBe('merged_123e4567-e89b-12d3-a456-426614174000_sample_second');
+    expect(payload.fasta).toBe(`>${payload.submissionId}\nACGT\n`);
+    expect(payload.metadataTsv.split('\n')[0]).toContain('submissionId');
+    expect(payload.metadataTsv.split('\n')[0]).not.toContain('accessionVersion');
+    expect(payload.metadataTsv.split('\n')[0]).not.toContain('genotype');
+    expect(payload.metadataTsv.split('\n')[1].split('\t')[0]).toBe(payload.submissionId);
   });
 });

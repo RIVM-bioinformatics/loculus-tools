@@ -15,6 +15,7 @@ import { MetadataSourceOptionChip } from './MetadataSourceOptionChip';
 export type MetadataFieldResolverProps = {
   column: string;
   isDiffering: boolean;
+  isReadOnly: boolean;
   onChangeValue: (column: string, value: string) => void;
   sourceOptions: SourceFieldOption[];
   value: string;
@@ -23,6 +24,7 @@ export type MetadataFieldResolverProps = {
 export const MetadataFieldResolver = ({
   column,
   isDiffering,
+  isReadOnly,
   onChangeValue,
   sourceOptions,
   value,
@@ -42,6 +44,16 @@ export const MetadataFieldResolver = ({
   } else if (isDiffering) {
     statusColor = 'success';
     statusLabel = 'Resolved';
+  }
+  if (isReadOnly) {
+    statusColor = 'default';
+    statusLabel = 'Derived';
+  }
+  let placeholder = 'Enter value...';
+  if (isReadOnly) {
+    placeholder = 'Derived by the record merger';
+  } else if (isDiffering) {
+    placeholder = 'Select a source value above or enter custom text...';
   }
 
   return (
@@ -79,13 +91,21 @@ export const MetadataFieldResolver = ({
             {isDiffering ? 'Pick from source records:' : 'Source value:'}
           </Typography>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-            {sourceOptions.map((option) => (
+            {!isReadOnly && sourceOptions.map((option) => (
               <MetadataSourceOptionChip
                 column={column}
                 isSelected={value === option.value}
                 key={option.value}
                 onSelectValue={onChangeValue}
                 option={option}
+              />
+            ))}
+            {isReadOnly && sourceOptions.map((option) => (
+              <Chip
+                key={option.value}
+                label={option.value}
+                size={'small'}
+                variant={'outlined'}
               />
             ))}
           </Box>
@@ -96,8 +116,9 @@ export const MetadataFieldResolver = ({
         fullWidth
         label={`Merged ${column}`}
         onChange={onInputChange}
-        placeholder={isDiffering ? 'Select a source value above or enter custom text...' : 'Enter value...'}
+        placeholder={placeholder}
         size={'small'}
+        slotProps={{ input: { readOnly: isReadOnly } }}
         value={value}
       />
     </Paper>

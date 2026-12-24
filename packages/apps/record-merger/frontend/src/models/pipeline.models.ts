@@ -17,6 +17,7 @@ export type AlignmentResult = {
   referenceId: string;
   referenceLength: number;
   selectedIds: string[];
+  selectedSubmissionIds: string[];
 };
 
 export type ConsensusMode = 'bayesian' | 'simple';
@@ -43,6 +44,7 @@ export type ConsensusResult = {
   params: ConsensusParams;
   referenceId: string;
   selectedIds: string[];
+  selectedSubmissionIds: string[];
 };
 
 export type ConsensusSamAlignment = {

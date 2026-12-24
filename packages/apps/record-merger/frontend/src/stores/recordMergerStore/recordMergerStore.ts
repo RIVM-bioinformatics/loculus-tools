@@ -30,7 +30,7 @@ import {
   countUnresolvedDifferingFields,
   getDefaultCombinedRecordId,
   getMetadataColumns,
-  isIdMetadataColumn,
+  resolveSourceSubmissionIds,
 } from '../../utils/MetadataMergeUtil';
 
 export type { RecordMergerStep };
@@ -47,7 +47,6 @@ export interface RecordMergerStoreActions extends FastaDataStoreActions {
   runConsensus: () => Promise<ConsensusResult | null>;
   selectSequences: (ids: string[]) => void;
   setActiveStep: (step: RecordMergerStep) => void;
-  setCombinedRecordId: (recordId: string) => void;
   setConsensusParams: (params: Partial<ConsensusParams>) => void;
   setFilterColumn: (column: null | string) => void;
   setFilterValue: (value: string) => void;
@@ -153,14 +152,23 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       } = get();
       const columns = getMetadataColumns(parsedMetadata);
       const sourceRecord = MetaDataUtil.getRecordForSample(parsedMetadata, sourceRecordId, matchKeyField);
-      const fallbackRecordId = combinedRecordId || getDefaultCombinedRecordId(consensusResult?.selectedIds.length ?? 0);
+      const sourceRecordIds = consensusResult?.selectedIds ?? [];
+      const sourceSubmissionIds = consensusResult?.selectedSubmissionIds ?? [];
+      const sourceOptions = computeSourceOptionsByColumn(
+        columns,
+        sourceRecordIds,
+        parsedMetadata,
+        matchKeyField,
+      );
+      const fallbackRecordId = combinedRecordId || getDefaultCombinedRecordId(sourceSubmissionIds);
       set({
         combinedRecordId: fallbackRecordId,
         mergedMetadataValues: buildMergedMetadataFromSourceRecord(
           columns,
           sourceRecord,
           mergedMetadataValues,
-          fallbackRecordId,
+          sourceSubmissionIds,
+          sourceOptions,
         ),
       });
     },
@@ -190,11 +198,12 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       } = get();
       const ids = selectedIds ?? consensusResult?.selectedIds ?? alignmentResult?.selectedIds ?? selectedSequenceIds;
       const columns = getMetadataColumns(parsedMetadata);
-      const defaultRecordId = getDefaultCombinedRecordId(ids.length);
+      const submissionIds = resolveSourceSubmissionIds(ids, parsedMetadata, matchKeyField);
+      const defaultRecordId = getDefaultCombinedRecordId(submissionIds);
       const sourceOptions = computeSourceOptionsByColumn(columns, ids, parsedMetadata, matchKeyField);
       set({
         combinedRecordId: defaultRecordId,
-        mergedMetadataValues: buildInitialMergedMetadataValues(columns, sourceOptions, defaultRecordId),
+        mergedMetadataValues: buildInitialMergedMetadataValues(columns, sourceOptions, submissionIds),
       });
     },
     resetPipeline: () => {
@@ -248,11 +257,17 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       let alignmentResult: AlignmentResult;
 
       try {
+        const selectedSubmissionIds = resolveSourceSubmissionIds(
+          selectedSequences.map((sequence) => sequence.id),
+          get().parsedMetadata,
+          get().matchKeyField,
+        );
         alignmentResult = await service.runAlignment({
           onStageChange: (stage) => set({ pipelineStatus: stage }),
           preset: pipelineParams.preset,
           referenceSequence,
           selectedSequences,
+          selectedSubmissionIds,
         });
       } catch (err: unknown) {
         console.error('[recordMergerStore] Error during Biowasm alignment execution:', err);
@@ -374,23 +389,6 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         }
       }
       set({ activeStep: step });
-    },
-    setCombinedRecordId: (recordId: string) => {
-      set((state) => {
-        const columns = getMetadataColumns(state.parsedMetadata);
-        const trimmedPrevId = state.combinedRecordId.trim();
-        const trimmedNextId = recordId.trim();
-        const updatedValues = { ...state.mergedMetadataValues };
-        for (const col of columns) {
-          if (isIdMetadataColumn(col) && updatedValues[col] === trimmedPrevId) {
-            updatedValues[col] = trimmedNextId;
-          }
-        }
-        return {
-          combinedRecordId: recordId,
-          mergedMetadataValues: updatedValues,
-        };
-      });
     },
     setConsensusParams: (params: Partial<ConsensusParams>) => {
       set((state) => ({

@@ -60,10 +60,12 @@ export const RecordMergerImportDialogLoader = ({ extraActions }: RecordMergerImp
 
   useEffect(() => {
     const {
+      apiUrl,
       inputFastaUrl,
       inputFastaUrls,
       inputMetadataUrl,
       inputReferenceUrl,
+      sourceOrganism,
     } = UrlService.getParamsFromUrl(window.location.href);
 
     let fastaUrls: string[] = [];
@@ -90,14 +92,20 @@ export const RecordMergerImportDialogLoader = ({ extraActions }: RecordMergerImp
     };
 
     const loadDeepLinkedData = async () => {
-      if (!inputReferenceUrl) {
-        throw new Error('Missing required input-reference URL parameter.');
+      if (!inputReferenceUrl && (!apiUrl || !sourceOrganism)) {
+        throw new Error('Provide an input-reference URL or both api-url and source-organism parameters.');
       }
       setLoadingStatus(LOADING_STATUS.LOADING);
       try {
+        const referencePromise = inputReferenceUrl
+          ? fetchRequiredResourceText(inputReferenceUrl, 'input-reference')
+          : container.resolve(LoculusService).fetchReferenceGenomeFasta({
+            apiUrl: apiUrl!,
+            sourceOrganism: sourceOrganism!,
+          });
         const [fastaTexts, referenceText, metaText] = await Promise.all([
           Promise.all(fastaUrls.map(async (url) => await fetchRequiredResourceText(url, 'input-fasta'))),
-          fetchRequiredResourceText(inputReferenceUrl, 'input-reference'),
+          referencePromise,
           fetchMetadata(),
         ]);
         await setMergerData(fastaTexts, referenceText, metaText);
@@ -110,15 +118,18 @@ export const RecordMergerImportDialogLoader = ({ extraActions }: RecordMergerImp
     };
 
     const handleDeepLinking = async () => {
-      if (fastaUrls.length > 0 && inputReferenceUrl) {
+      const canFetchReference = Boolean(inputReferenceUrl || (apiUrl && sourceOrganism));
+      if (fastaUrls.length > 0 && canFetchReference) {
         await loadDeepLinkedData();
         return;
       }
-      if (fastaUrls.length > 0 || inputReferenceUrl) {
-        const missingParam = fastaUrls.length === 0 ? 'input-fasta' : 'input-reference';
+      if (fastaUrls.length > 0 || canFetchReference) {
+        const missingParam = fastaUrls.length === 0
+          ? 'input-fasta'
+          : 'input-reference or both api-url and source-organism';
         container
           .resolve(FastaDataEventBusService)
-          .emit('onShowImportDialog', `Both input-fasta and input-reference URL parameters are required (missing ${missingParam}).`);
+          .emit('onShowImportDialog', `The record merger needs input-fasta plus an explicit or Loculus reference (missing ${missingParam}).`);
         return;
       }
       container.resolve(FastaDataEventBusService).emit('onShowImportDialog');
@@ -139,8 +150,11 @@ export const RecordMergerImportDialogLoader = ({ extraActions }: RecordMergerImp
     } catch (e: unknown) {
       showDialogError(ErrorUtil.getErrorMessage(e, 'Unknown error'));
     } finally {
-      UrlUtil.clearSearchParams();
-      container.resolve(LoculusService).clear();
+      const url = new URL(window.location.href);
+      url.searchParams.delete('input-fasta');
+      url.searchParams.delete('input-reference');
+      url.searchParams.delete('input-metadata');
+      window.history.replaceState(null, '', url.toString());
     }
   }, [setMergerData, showDialogError]);
 

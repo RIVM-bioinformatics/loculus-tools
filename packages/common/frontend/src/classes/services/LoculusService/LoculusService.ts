@@ -12,6 +12,13 @@ import { FastaUtil } from '../../../utils/FastaUtil';
 import { MetaDataUtil } from '../../../utils/MetaDataUtil';
 import { UrlUtil } from '../../../utils/UrlUtil';
 
+export type LoculusReferenceGenome = {
+  nucleotideSequences: {
+    name: string;
+    sequence: string;
+  }[];
+};
+
 export type LoculusServiceSubject = {
   authenticated: boolean;
   initialized: boolean;
@@ -55,6 +62,13 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
       authenticated: false,
       initialized: false,
     }));
+  }
+
+  public static createReferenceGenomeUrl(apiUrl: string, sourceOrganism: string): string {
+    if (!UrlUtil.isValidResourceUrl(apiUrl) || sourceOrganism.trim() === '') {
+      throw new Error('The Loculus API URL or source organism is invalid.');
+    }
+    return `${apiUrl.replace(/\/+$/, '')}/${encodeURIComponent(sourceOrganism.trim())}/sample/referenceGenome?downloadAsFile=false`;
   }
 
   public static createRevisedSequences(
@@ -200,6 +214,38 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
       groupId: String(groupId),
     });
     return `${baseUrl}/${organismPath}/submit?${query}`;
+  }
+
+  public static parseReferenceGenomeResponse(value: unknown): LoculusReferenceGenome {
+    if (!value || typeof value !== 'object' || !('nucleotideSequences' in value)) {
+      throw new Error('The Loculus reference genome response is missing nucleotideSequences.');
+    }
+    const nucleotideSequences = value.nucleotideSequences;
+    if (!Array.isArray(nucleotideSequences) || nucleotideSequences.length === 0) {
+      throw new Error('The Loculus reference genome response contains no nucleotide sequences.');
+    }
+
+    const parsedSequences = (nucleotideSequences as unknown[]).map((entry, index) => {
+      if (!entry || typeof entry !== 'object' || !('sequence' in entry) || typeof entry.sequence !== 'string') {
+        throw new Error(`The Loculus reference genome nucleotide sequence at index ${index} is invalid.`);
+      }
+      const sequence = entry.sequence.trim();
+      if (!sequence) {
+        throw new Error(`The Loculus reference genome nucleotide sequence at index ${index} is empty.`);
+      }
+      const name = 'name' in entry && typeof entry.name === 'string' && entry.name.trim()
+        ? entry.name.trim()
+        : `segment-${index + 1}`;
+      return { name, sequence };
+    });
+
+    return { nucleotideSequences: parsedSequences };
+  }
+
+  public static referenceGenomeToFasta(referenceGenome: LoculusReferenceGenome): string {
+    return `${referenceGenome.nucleotideSequences
+      .map(({ name, sequence }) => `>${name}\n${sequence}`)
+      .join('\n')}\n`;
   }
 
   private static createSubmissionOutputFields(
@@ -353,6 +399,36 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
     });
   }
 
+  /**
+   * Fetches the source organism reference genome from a Loculus pathogen API router.
+   */
+  public async fetchReferenceGenomeFasta(kwArgs: {
+    apiUrl: string;
+    signal?: AbortSignal;
+    sourceOrganism: string;
+  }): Promise<string> {
+    const { apiUrl, signal, sourceOrganism } = kwArgs;
+    const url = LoculusService.createReferenceGenomeUrl(apiUrl, sourceOrganism);
+    const token = this.keycloak?.token;
+    const response = await fetch(url, {
+      headers: {
+        accept: 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch Loculus reference genome (${response.status})`);
+    }
+    const referenceGenome = LoculusService.parseReferenceGenomeResponse(await response.json());
+    if (referenceGenome.nucleotideSequences.length !== 1) {
+      throw new Error(
+        `The record merger currently supports a single reference sequence, but ${sourceOrganism} has ${referenceGenome.nucleotideSequences.length}.`,
+      );
+    }
+    return LoculusService.referenceGenomeToFasta(referenceGenome);
+  }
+
   public async init(kwArgs: { authClientId: string; authEndpoint: string; authRealm: string }): Promise<void> {
     const { authClientId, authEndpoint, authRealm } = kwArgs;
     this.next({
@@ -496,42 +572,6 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
     });
   }
 
-  private async postSequencePayload(kwArgs: {
-    abortController: AbortController;
-    errorPrefix: string;
-    fasta: string;
-    metadataTsv: string;
-    url: string;
-  }): Promise<void> {
-    const { abortController, errorPrefix, fasta, metadataTsv, url } = kwArgs;
-
-    const body = new FormData();
-    body.append('sequenceFile', new File([fasta], 'sequences.fasta', { type: 'text/plain' }));
-    body.append(
-      'metadataFile',
-      new File([metadataTsv], 'metadata.tsv', { type: 'text/tab-separated-values' }),
-    );
-
-    const response = await fetch(url, {
-      body,
-      headers: {
-        // eslint-disable-next-line @typescript-eslint/naming-convention
-        Authorization: `Bearer ${this.keycloak?.token ?? ''}`,
-      },
-      method: 'POST',
-      signal: abortController.signal,
-    });
-
-    if (!response?.ok) {
-      if (response?.status === 401 || response?.status === 403) {
-        throw new Error('Your Loculus session is no longer valid. Please log in to Loculus again in a separate tab, then try uploading again.');
-      }
-
-      const errorText = await response?.text();
-      throw new Error(`${errorPrefix}: ${errorText}`);
-    }
-  }
-
   public async submitSequences(
     submission: Submission,
     returnUrl: string,
@@ -568,6 +608,42 @@ export class LoculusService extends SubscribableAbstract<LoculusServiceSubject> 
 
       const errorText = await response.text();
       throw new Error(`Failed to submit sequences (${response.status}): ${errorText || 'No error details were returned.'}`);
+    }
+  }
+
+  private async postSequencePayload(kwArgs: {
+    abortController: AbortController;
+    errorPrefix: string;
+    fasta: string;
+    metadataTsv: string;
+    url: string;
+  }): Promise<void> {
+    const { abortController, errorPrefix, fasta, metadataTsv, url } = kwArgs;
+
+    const body = new FormData();
+    body.append('sequenceFile', new File([fasta], 'sequences.fasta', { type: 'text/plain' }));
+    body.append(
+      'metadataFile',
+      new File([metadataTsv], 'metadata.tsv', { type: 'text/tab-separated-values' }),
+    );
+
+    const response = await fetch(url, {
+      body,
+      headers: {
+        // eslint-disable-next-line @typescript-eslint/naming-convention
+        Authorization: `Bearer ${this.keycloak?.token ?? ''}`,
+      },
+      method: 'POST',
+      signal: abortController.signal,
+    });
+
+    if (!response?.ok) {
+      if (response?.status === 401 || response?.status === 403) {
+        throw new Error('Your Loculus session is no longer valid. Please log in to Loculus again in a separate tab, then try uploading again.');
+      }
+
+      const errorText = await response?.text();
+      throw new Error(`${errorPrefix}: ${errorText}`);
     }
   }
 }

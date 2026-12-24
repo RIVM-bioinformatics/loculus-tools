@@ -10,6 +10,7 @@ import CheckIcon from '@mui/icons-material/Check';
 export type MetadataSourceValueCellProps = {
   column: string;
   isDiffering: boolean;
+  isSelectable: boolean;
   isSelected: boolean;
   onSelectCellValue: (column: string, value: string) => void;
   value: string;
@@ -18,11 +19,12 @@ export type MetadataSourceValueCellProps = {
 export const MetadataSourceValueCell = ({
   column,
   isDiffering,
+  isSelectable,
   isSelected,
   onSelectCellValue,
   value,
 }: MetadataSourceValueCellProps) => {
-  const canPick = isDiffering && Boolean(value);
+  const canPick = isDiffering && isSelectable && Boolean(value);
 
   const onClick = useCallback(() => {
     if (canPick) {

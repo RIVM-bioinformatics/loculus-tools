@@ -8,6 +8,11 @@ import {
   Typography,
 } from '@mui/material';
 
+import {
+  getMetadataRecordValue,
+  isReadOnlyMetadataColumn,
+} from '../../../utils/MetadataMergeUtil';
+
 import { MetadataSourceValueCell } from './MetadataSourceValueCell';
 
 export type MetadataSourceRecordRowProps = {
@@ -66,11 +71,12 @@ export const MetadataSourceRecordRow = ({
         </Typography>
       </TableCell>
       {columns.map((col) => {
-        const cellValue = metaRecord?.[col]?.trim() ?? '';
+        const cellValue = getMetadataRecordValue(metaRecord, col);
         return (
           <MetadataSourceValueCell
             column={col}
             isDiffering={differingColumnSet.has(col)}
+            isSelectable={!isReadOnlyMetadataColumn(col)}
             isSelected={Boolean(cellValue) && mergedMetadataValues[col] === cellValue}
             key={col}
             onSelectCellValue={onSelectCellValue}

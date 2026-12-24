@@ -1,4 +1,3 @@
-import type { ChangeEvent } from 'react';
 import {
   useCallback,
   useEffect,
@@ -42,9 +41,10 @@ import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaData
 import type { ConsensusResult } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 import {
+  buildMergedSubmissionPayload,
   computeSourceOptionsByColumn,
-  getDefaultCombinedRecordId,
   getMetadataColumns,
+  isReadOnlyMetadataColumn,
 } from '../../../utils/MetadataMergeUtil';
 
 import { CombinedMetadataField } from './CombinedMetadataField';
@@ -73,21 +73,22 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
     () => EMPTY_URL_PARAMS,
   );
 
-  const hasReturnParams = Boolean(urlData.returnUrl && urlData.organism);
+  const returnUrl = urlData.returnUrl;
+  const sourceOrganism = urlData.sourceOrganism ?? urlData.organism;
+  const targetOrganisms = useMemo(() => {
+    if (urlData.targetOrganisms && urlData.targetOrganisms.length > 0) {
+      return urlData.targetOrganisms;
+    }
+    return sourceOrganism ? [sourceOrganism] : [];
+  }, [sourceOrganism, urlData.targetOrganisms]);
 
   const parsedMetadata = useStore(recordMergerStore, (state) => state.parsedMetadata);
   const matchKeyField = useStore(recordMergerStore, (state) => state.matchKeyField);
   const combinedRecordId = useStore(recordMergerStore, (state) => state.combinedRecordId);
   const metadataValues = useStore(recordMergerStore, (state) => state.mergedMetadataValues);
   const setActiveStep = useStore(recordMergerStore, (state) => state.setActiveStep);
-  const setCombinedRecordId = useStore(recordMergerStore, (state) => state.setCombinedRecordId);
   const setMergedMetadataValue = useStore(recordMergerStore, (state) => state.setMergedMetadataValue);
   const resetMergedMetadata = useStore(recordMergerStore, (state) => state.resetMergedMetadata);
-
-  const defaultCombinedId = useMemo(
-    () => getDefaultCombinedRecordId(consensusResult.selectedIds.length),
-    [consensusResult.selectedIds.length],
-  );
 
   const columns = useMemo(
     () => getMetadataColumns(parsedMetadata),
@@ -104,6 +105,7 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
   }, [columns, consensusResult.selectedIds, matchKeyField, parsedMetadata]);
 
   const [dataUseTermsType, setDataUseTermsType] = useState<'OPEN' | 'RESTRICTED'>('OPEN');
+  const [selectedTargetOrganism, setSelectedTargetOrganism] = useState(() => targetOrganisms[0] ?? '');
   const [isUploading, setIsUploading] = useState(false);
   const [didUpload, setDidUpload] = useState(false);
   const [uploadError, setUploadError] = useState<null | string>(null);
@@ -120,21 +122,30 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
     setUploadError(null);
   }, [consensusResult]);
 
+  useEffect(() => {
+    if (!targetOrganisms.includes(selectedTargetOrganism)) {
+      setSelectedTargetOrganism(targetOrganisms[0] ?? '');
+    }
+  }, [selectedTargetOrganism, targetOrganisms]);
+
   useEffect(() => () => {
     abortControllerRef.current?.abort();
   }, []);
 
-  const sanitizedRecordId = combinedRecordId.trim().replace(/\s+/g, '_') || defaultCombinedId;
-  const combinedFasta = useMemo(
-    () => `>${sanitizedRecordId} reference=${consensusResult.referenceId} merged_records=${consensusResult.selectedIds.length}\n${consensusResult.consensusSequence}\n`,
-    [consensusResult.consensusSequence, consensusResult.referenceId, consensusResult.selectedIds.length, sanitizedRecordId],
+  const submissionPayload = useMemo(
+    () => buildMergedSubmissionPayload({
+      columns,
+      mergedValues: metadataValues,
+      sequence: consensusResult.consensusSequence,
+      sourceIds: consensusResult.selectedSubmissionIds,
+    }),
+    [columns, consensusResult.consensusSequence, consensusResult.selectedSubmissionIds, metadataValues],
   );
-
-  const combinedMetadataTsv = useMemo(() => {
-    const headerRow = columns.join('\t');
-    const valueRow = columns.map((col) => sanitizeTsvCell(metadataValues[col] ?? '')).join('\t');
-    return `${headerRow}\n${valueRow}\n`;
-  }, [columns, metadataValues]);
+  const {
+    fasta: combinedFasta,
+    metadataTsv: combinedMetadataTsv,
+    submissionId,
+  } = submissionPayload;
 
   const resolvedGroupId = useMemo(() => {
     const explicitGroupId = metadataValues.groupId?.trim();
@@ -144,12 +155,13 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
     return parsedMetadata ? MetaDataUtil.getGroupId(parsedMetadata) : '';
   }, [metadataValues.groupId, parsedMetadata]);
 
-  const onChangeCombinedRecordId = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    setCombinedRecordId(event.target.value);
-  }, [setCombinedRecordId]);
-
   const onChangeDataUseTermsType = useCallback((event: SelectChangeEvent) => {
     setDataUseTermsType(event.target.value === 'RESTRICTED' ? 'RESTRICTED' : 'OPEN');
+  }, []);
+
+  const onChangeTargetOrganism = useCallback((event: SelectChangeEvent) => {
+    setSelectedTargetOrganism(event.target.value);
+    setDidUpload(false);
   }, []);
 
   const onChangeMetadataValue = useCallback((column: string, value: string) => {
@@ -161,12 +173,12 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
   }, [setActiveStep]);
 
   const onClickDownloadFasta = useCallback(() => {
-    ExportUtil.downloadFastaFile(combinedFasta, `${sanitizedRecordId}.fasta`);
-  }, [combinedFasta, sanitizedRecordId]);
+    ExportUtil.downloadFastaFile(combinedFasta, `${submissionId}.fasta`);
+  }, [combinedFasta, submissionId]);
 
   const onClickDownloadTsv = useCallback(() => {
-    ExportUtil.downloadTsvFile(combinedMetadataTsv, `${sanitizedRecordId}_metadata.tsv`);
-  }, [combinedMetadataTsv, sanitizedRecordId]);
+    ExportUtil.downloadTsvFile(combinedMetadataTsv, `${submissionId}_metadata.tsv`);
+  }, [combinedMetadataTsv, submissionId]);
 
   const onClickCloseTab = useCallback(() => {
     window.close();
@@ -179,7 +191,7 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
   }, []);
 
   const onClickUploadToLoculus = useCallback(async () => {
-    if (!urlData.returnUrl || !urlData.organism || !isAuthenticated) {
+    if (!returnUrl || !selectedTargetOrganism || !isAuthenticated) {
       return;
     }
 
@@ -196,8 +208,8 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
         fasta: combinedFasta,
         groupId: resolvedGroupId || undefined,
         metadataTsv: combinedMetadataTsv,
-        organism: urlData.organism,
-        returnUrl: urlData.returnUrl,
+        organism: selectedTargetOrganism,
+        returnUrl,
       });
       setDidUpload(true);
     } catch (error: unknown) {
@@ -217,11 +229,18 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
     isAuthenticated,
     loculusService,
     resolvedGroupId,
-    urlData.organism,
-    urlData.returnUrl,
+    returnUrl,
+    selectedTargetOrganism,
   ]);
 
-  const canUploadToLoculus = isAuthenticated && hasReturnParams && !isUploading && !didUpload && Boolean(sanitizedRecordId);
+  const hasSubmissionConfiguration = Boolean(returnUrl && selectedTargetOrganism);
+  const canUploadToLoculus =
+    isAuthenticated &&
+    hasSubmissionConfiguration &&
+    !isUploading &&
+    !didUpload &&
+    Boolean(submissionId) &&
+    Boolean(resolvedGroupId);
 
   return (
     <Box
@@ -266,10 +285,17 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
             size={'small'}
             variant={'outlined'}
           />
-          {hasReturnParams && (
+          {sourceOrganism && (
+            <Chip
+              label={`Source: ${sourceOrganism}`}
+              size={'small'}
+              variant={'outlined'}
+            />
+          )}
+          {hasSubmissionConfiguration && (
             <Chip
               color={'info'}
-              label={`Target: ${urlData.organism} (${urlData.returnUrl})`}
+              label={`Target: ${selectedTargetOrganism} (${returnUrl})`}
               size={'small'}
               variant={'outlined'}
             />
@@ -329,14 +355,19 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
           )}
         </Box>
       </Paper>
-      {!hasReturnParams && (
+      {!hasSubmissionConfiguration && (
         <Alert severity={'info'}>
-          {'No Loculus target parameters (return-url and organism) were provided in the URL. Direct Loculus submission is disabled, but you can edit and download the combined FASTA and metadata TSV files below.'}
+          {'No Loculus return-url and target organism were provided in the URL. Direct Loculus submission is disabled, but you can edit and download the combined FASTA and metadata TSV files below.'}
         </Alert>
       )}
-      {hasReturnParams && !isAuthenticated && (
+      {hasSubmissionConfiguration && !isAuthenticated && (
         <Alert severity={'warning'}>
           {'You are not authenticated with Loculus (Keycloak). Log in through Loculus to enable direct upload, or download the combined FASTA and metadata TSV files locally.'}
+        </Alert>
+      )}
+      {hasSubmissionConfiguration && !resolvedGroupId && (
+        <Alert severity={'warning'}>
+          {'A groupId is required for Loculus submission. The source records did not provide one shared groupId; direct upload is disabled until valid metadata is supplied by Loculus.'}
         </Alert>
       )}
       {uploadError && (
@@ -346,7 +377,7 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
       )}
       {didUpload && (
         <Alert severity={'success'}>
-          {'The combined consensus sequence and metadata have been submitted to Loculus. You can close this tab.'}
+          {`The combined consensus sequence and metadata have been submitted to ${selectedTargetOrganism}. You can close this tab.`}
         </Alert>
       )}
       {/* Metadata Editor & Payload Preview */}
@@ -369,15 +400,38 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
               {'Review or edit the combined sequence ID and metadata fields. Shared values across selected source records are pre-filled.'}
             </Typography>
           </Box>
-          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { sm: '1fr 180px', xs: '1fr' } }}>
+          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { md: '1fr 220px 180px', xs: '1fr' } }}>
             <TextField
               fullWidth
-              helperText={'Used as the FASTA header identifier for the combined sequence'}
+              helperText={'Derived from the selected source IDs and used identically in the FASTA header and metadata TSV'}
               label={'Combined Sequence ID'}
-              onChange={onChangeCombinedRecordId}
               size={'small'}
-              value={combinedRecordId}
+              slotProps={{ input: { readOnly: true } }}
+              value={submissionId}
             />
+            <FormControl
+              disabled={targetOrganisms.length === 0 || isUploading}
+              size={'small'}
+            >
+              <InputLabel id={'target-organism-label'}>
+                {'Target Organism'}
+              </InputLabel>
+              <Select
+                label={'Target Organism'}
+                labelId={'target-organism-label'}
+                onChange={onChangeTargetOrganism}
+                value={selectedTargetOrganism}
+              >
+                {targetOrganisms.map((targetOrganism) => (
+                  <MenuItem
+                    key={targetOrganism}
+                    value={targetOrganism}
+                  >
+                    {targetOrganism}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
             <FormControl size={'small'}>
               <InputLabel id={'data-use-terms-label'}>
                 {'Data Use Terms'}
@@ -403,6 +457,7 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
                 column={col}
                 key={col}
                 onChangeValue={onChangeMetadataValue}
+                readOnly={isReadOnlyMetadataColumn(col)}
                 sourceValues={sourceValuesByColumn[col] ?? []}
                 value={metadataValues[col] ?? ''}
               />

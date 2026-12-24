@@ -18,12 +18,14 @@ import type {
 } from '../../../models/pipeline.models';
 import { PIPELINE_STATUS } from '../../../models/pipeline.models';
 import { parseConsensusSamAlignments } from '../../../utils/ConsensusCoordinateUtil';
+import { getDefaultCombinedRecordId } from '../../../utils/MetadataMergeUtil';
 
 export type AlignmentRunOptions = {
   onStageChange?: (stage: PIPELINE_STATUS) => void;
   preset: Minimap2Preset;
   referenceSequence: FastaSequence;
   selectedSequences: FastaSequence[];
+  selectedSubmissionIds: string[];
 };
 
 export type ConsensusRunOptions = {
@@ -72,7 +74,13 @@ export class RecordMergerAioliService {
    * and produces indexed BAM/reference Blob URLs for inspection in IGV.js.
    */
   public async runAlignment(options: AlignmentRunOptions): Promise<AlignmentResult> {
-    const { onStageChange, preset, referenceSequence, selectedSequences } = options;
+    const {
+      onStageChange,
+      preset,
+      referenceSequence,
+      selectedSequences,
+      selectedSubmissionIds,
+    } = options;
 
     if (selectedSequences.length === 0) {
       throw new Error('Select at least one FASTA record to run alignment.');
@@ -155,6 +163,7 @@ export class RecordMergerAioliService {
       referenceId: referenceSequence.id,
       referenceLength: referenceSequence.length,
       selectedIds: selectedSequences.map((seq) => seq.id),
+      selectedSubmissionIds,
     };
   }
 
@@ -237,8 +246,8 @@ export class RecordMergerAioliService {
     }
 
     const consensusSequence = parsedConsensus.sequences.map((s) => s.sequence).join('');
-    const consensusReadName = `merged_consensus_${alignmentResult.selectedIds.length}_records`;
-    const consensusHeader = `${consensusReadName} reference=${alignmentResult.referenceId}`;
+    const consensusReadName = getDefaultCombinedRecordId(alignmentResult.selectedSubmissionIds);
+    const consensusHeader = consensusReadName;
     const consensusFasta = `>${consensusHeader}\n${consensusSequence}\n`;
 
     let consensusAlignments: ConsensusSamAlignment[] = [];
@@ -318,6 +327,7 @@ export class RecordMergerAioliService {
       params: { ...params },
       referenceId: alignmentResult.referenceId,
       selectedIds: [...alignmentResult.selectedIds],
+      selectedSubmissionIds: [...alignmentResult.selectedSubmissionIds],
     };
   }
 

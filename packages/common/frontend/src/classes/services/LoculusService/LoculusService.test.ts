@@ -99,4 +99,32 @@ describe('Loculus submission preparation', () => {
     expect(urlObject.searchParams.get('dataUseTermsType')).toBe('OPEN');
     expect(urlObject.searchParams.get('groupId')).toBe('313488');
   });
+
+  it('builds and parses the Loculus reference genome endpoint response', () => {
+    expect(LoculusService.createReferenceGenomeUrl(
+      'https://api.example/',
+      'measles-curated',
+    )).toBe(
+      'https://api.example/measles-curated/sample/referenceGenome?downloadAsFile=false',
+    );
+
+    const referenceGenome = LoculusService.parseReferenceGenomeResponse({
+      genes: [],
+      nucleotideSequences: [
+        {
+          name: 'measles-reference',
+          sequence: 'ACGTN',
+        },
+      ],
+    });
+
+    expect(LoculusService.referenceGenomeToFasta(referenceGenome))
+      .toBe('>measles-reference\nACGTN\n');
+  });
+
+  it('rejects empty Loculus reference genome responses', () => {
+    expect(() => LoculusService.parseReferenceGenomeResponse({
+      nucleotideSequences: [],
+    })).toThrow('contains no nucleotide sequences');
+  });
 });

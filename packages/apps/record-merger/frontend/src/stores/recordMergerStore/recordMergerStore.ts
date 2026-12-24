@@ -105,7 +105,7 @@ const createDefaultConsensusParams = (): ConsensusParams => ({
   hetFract: 0.5,
   minDepth: 1,
   mode: 'simple',
-  preset: 'asm5',
+  preset: 'map-ont',
   showDel: false,
   showIns: true,
 });

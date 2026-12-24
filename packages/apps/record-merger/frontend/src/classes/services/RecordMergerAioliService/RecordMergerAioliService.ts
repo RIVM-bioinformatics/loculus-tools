@@ -2,7 +2,6 @@ import type { AioliInstance } from '@biowasm/aioli';
 import Aioli from '@biowasm/aioli';
 import { CONFIG_TOKEN } from '@rivm-loculus-tools/common-frontend/constants/config.constants';
 import type { FastaSequence } from '@rivm-loculus-tools/common-frontend/models/fasta.models';
-import { FastaUtil } from '@rivm-loculus-tools/common-frontend/utils/FastaUtil';
 import {
   inject,
   singleton,
@@ -19,6 +18,7 @@ import type {
 import { PIPELINE_STATUS } from '../../../models/pipeline.models';
 import { parseConsensusSamAlignments } from '../../../utils/ConsensusCoordinateUtil';
 import { getDefaultCombinedRecordId } from '../../../utils/MetadataMergeUtil';
+import { callReferenceFreeConsensus } from '../../../utils/ReferenceFreeConsensusUtil';
 
 export type AlignmentRunOptions = {
   onStageChange?: (stage: PIPELINE_STATUS) => void;
@@ -211,41 +211,30 @@ export class RecordMergerAioliService {
       this.hasMountedFiles = true;
     }
 
+    if (!(await aioli.ls(ALIGNED_SAM_FILE))) {
+      await this.execAndVerifyFile(
+        aioli,
+        'samtools',
+        ['view', '-h', SORTED_BAM_FILE, '-o', ALIGNED_SAM_FILE],
+        ALIGNED_SAM_FILE,
+      );
+    }
+
+    const alignedSam = await aioli.cat(ALIGNED_SAM_FILE);
+    if (!alignedSam || !alignedSam.trim()) {
+      throw new Error('Aligned SAM data is unavailable for consensus calling.');
+    }
+
+    const { sequence: consensusSequence } = callReferenceFreeConsensus({
+      params,
+      referenceLength: alignmentResult.referenceLength,
+      samText: alignedSam,
+    });
+    if (!consensusSequence) {
+      throw new Error('Consensus calling produced an empty output.');
+    }
+
     const runId = ++this.consensusRunCounter;
-    const consensusFastaFile = `consensus_${runId}.fasta`;
-
-    const consensusArgs = [
-      'consensus',
-      '-f',
-      'fasta',
-      '-m',
-      params.mode,
-      ...(params.callAmbiguous ? ['--ambig'] : []),
-      '--show-ins',
-      params.showIns ? 'yes' : 'no',
-      '--show-del',
-      params.showDel ? 'yes' : 'no',
-      '-d',
-      String(params.minDepth),
-      ...(params.mode === 'simple' ? ['-c', String(params.callFract)] : []),
-      ...(params.mode === 'simple' && params.callAmbiguous ? ['-H', String(params.hetFract)] : []),
-      SORTED_BAM_FILE,
-      '-o',
-      consensusFastaFile,
-    ];
-    await this.execAndVerifyFile(aioli, 'samtools', consensusArgs, consensusFastaFile);
-
-    const rawConsensus = await aioli.cat(consensusFastaFile);
-    if (!rawConsensus || !rawConsensus.trim()) {
-      throw new Error('samtools consensus produced an empty output.');
-    }
-
-    const parsedConsensus = FastaUtil.parseFasta(rawConsensus);
-    if (parsedConsensus.error || parsedConsensus.sequences.length === 0) {
-      throw new Error(parsedConsensus.error ?? 'Failed to parse consensus FASTA output.');
-    }
-
-    const consensusSequence = parsedConsensus.sequences.map((s) => s.sequence).join('');
     const consensusReadName = getDefaultCombinedRecordId(alignmentResult.selectedSubmissionIds);
     const consensusHeader = consensusReadName;
     const consensusFasta = `>${consensusHeader}\n${consensusSequence}\n`;
@@ -274,7 +263,7 @@ export class RecordMergerAioliService {
         await this.execAndVerifyFile(
           aioli,
           'minimap2',
-          ['-a', '-x', 'asm20', '--secondary=no', REFERENCE_FILE, consensusAlignInputFile, '-o', consensusAlignedSamFile],
+          ['-a', '-x', params.preset, '--secondary=no', REFERENCE_FILE, consensusAlignInputFile, '-o', consensusAlignedSamFile],
           consensusAlignedSamFile,
         );
 

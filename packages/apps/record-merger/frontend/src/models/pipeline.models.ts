@@ -20,7 +20,7 @@ export type AlignmentResult = {
   selectedSubmissionIds: string[];
 };
 
-export type ConsensusMode = 'bayesian' | 'simple';
+export type ConsensusMode = 'simple';
 
 export type ConsensusParams = {
   callAmbiguous: boolean;

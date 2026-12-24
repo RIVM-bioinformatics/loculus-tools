@@ -32,6 +32,7 @@ const createConsensusResult = (overrides: Partial<ConsensusResult> = {}): Consen
   },
   referenceId: 'MN908947.3',
   selectedIds: ['seq1', 'seq2'],
+  selectedSubmissionIds: ['submission-1', 'submission-2'],
   ...overrides,
 });
 

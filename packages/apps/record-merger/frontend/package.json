@@ -183,6 +183,10 @@
     "./utils/RecordMergerStandardConfigUtil": {
       "types": "./src/utils/RecordMergerStandardConfigUtil/index.ts",
       "import": "./src/utils/RecordMergerStandardConfigUtil/index.ts"
+    },
+    "./utils/ReferenceFreeConsensusUtil": {
+      "types": "./src/utils/ReferenceFreeConsensusUtil/index.ts",
+      "import": "./src/utils/ReferenceFreeConsensusUtil/index.ts"
     }
   },
   "publishConfig": {
@@ -282,6 +286,10 @@
       "./utils/RecordMergerStandardConfigUtil": {
         "types": "./dist/utils/RecordMergerStandardConfigUtil/index.d.ts",
         "import": "./dist/utils/RecordMergerStandardConfigUtil/index.js"
+      },
+      "./utils/ReferenceFreeConsensusUtil": {
+        "types": "./dist/utils/ReferenceFreeConsensusUtil/index.d.ts",
+        "import": "./dist/utils/ReferenceFreeConsensusUtil/index.js"
       }
     }
   }

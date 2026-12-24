@@ -172,7 +172,7 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
                 variant={'outlined'}
               />
               <Chip
-                label={`Mode: ${consensusResult.params.mode} (-d ${consensusResult.params.minDepth}${consensusResult.params.callAmbiguous ? ', IUPAC' : ''})`}
+                label={`Frequency consensus (-d ${consensusResult.params.minDepth}${consensusResult.params.callAmbiguous ? ', IUPAC' : ''})`}
                 size={'small'}
                 variant={'outlined'}
               />

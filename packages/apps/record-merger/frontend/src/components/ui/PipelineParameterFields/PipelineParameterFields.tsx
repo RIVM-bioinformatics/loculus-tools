@@ -14,10 +14,7 @@ import {
 import type { SelectChangeEvent } from '@mui/material';
 import { useStore } from 'zustand';
 
-import type {
-  ConsensusMode,
-  Minimap2Preset,
-} from '../../../models/pipeline.models';
+import type { Minimap2Preset } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 
 export type PipelineParameterFieldsProps = {
@@ -36,10 +33,6 @@ export const PipelineParameterFields = ({
 
   const onChangePreset = useCallback((event: SelectChangeEvent) => {
     setConsensusParams({ preset: event.target.value as Minimap2Preset });
-  }, [setConsensusParams]);
-
-  const onChangeMode = useCallback((event: SelectChangeEvent) => {
-    setConsensusParams({ mode: event.target.value as ConsensusMode });
   }, [setConsensusParams]);
 
   const onChangeMinDepth = useCallback((event: ChangeEvent<HTMLInputElement>) => {
@@ -118,28 +111,13 @@ export const PipelineParameterFields = ({
       )}
       {showConsensus && (
         <>
-          <FormControl
-            fullWidth={!isRow}
-            size={'small'}
-            sx={isRow ? { minWidth: 210 } : undefined}
+          <Typography
+            color={'text.secondary'}
+            sx={{ alignSelf: 'center' }}
+            variant={'caption'}
           >
-            <InputLabel id={`consensus-mode-label-${layout}`}>
-              {'Samtools Consensus Mode'}
-            </InputLabel>
-            <Select
-              label={'Samtools Consensus Mode'}
-              labelId={`consensus-mode-label-${layout}`}
-              onChange={onChangeMode}
-              value={pipelineParams.mode}
-            >
-              <MenuItem value={'simple'}>
-                {'Simple (Frequency threshold)'}
-              </MenuItem>
-              <MenuItem value={'bayesian'}>
-                {'Bayesian (Quality-aware)'}
-              </MenuItem>
-            </Select>
-          </FormControl>
+            {'Reference-independent frequency consensus'}
+          </Typography>
           <TextField
             label={'Min Depth (-d)'}
             onChange={onChangeMinDepth}
@@ -149,7 +127,7 @@ export const PipelineParameterFields = ({
             type={'number'}
             value={pipelineParams.minDepth}
           />
-          {pipelineParams.mode === 'simple' && (
+          {
             <TextField
               helperText={isRow ? undefined : 'Minimum base fraction (0.0 - 1.0)'}
               label={'Call Fraction (-c)'}
@@ -160,8 +138,8 @@ export const PipelineParameterFields = ({
               type={'number'}
               value={pipelineParams.callFract}
             />
-          )}
-          {pipelineParams.mode === 'simple' && pipelineParams.callAmbiguous && (
+          }
+          {pipelineParams.callAmbiguous && (
             <TextField
               helperText={isRow ? undefined : 'Min 2nd/1st allele ratio for IUPAC calls (0.0 - 1.0)'}
               label={'Het Fraction (-H)'}
@@ -193,7 +171,7 @@ export const PipelineParameterFields = ({
               )}
               label={(
                 <Typography variant={'caption'}>
-                  {'IUPAC ambiguity codes (--ambig)'}
+                  {'IUPAC ambiguity codes'}
                 </Typography>
               )}
             />
@@ -207,7 +185,7 @@ export const PipelineParameterFields = ({
               )}
               label={(
                 <Typography variant={'caption'}>
-                  {'Include insertions (--show-ins)'}
+                  {'Include insertions'}
                 </Typography>
               )}
             />
@@ -221,7 +199,7 @@ export const PipelineParameterFields = ({
               )}
               label={(
                 <Typography variant={'caption'}>
-                  {'Show deletions as * (--show-del)'}
+                  {'Show deletions as *'}
                 </Typography>
               )}
             />

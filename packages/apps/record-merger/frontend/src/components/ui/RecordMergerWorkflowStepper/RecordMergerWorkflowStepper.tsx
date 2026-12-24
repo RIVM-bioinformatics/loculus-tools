@@ -13,6 +13,12 @@ import { useStore } from 'zustand';
 
 import type { RecordMergerStep } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
+import {
+  computeDifferingMetadataColumns,
+  computeSourceOptionsByColumn,
+  countUnresolvedDifferingFields,
+  getMetadataColumns,
+} from '../../../utils/MetadataMergeUtil';
 
 type StepItem = {
   completed: boolean;
@@ -25,7 +31,25 @@ export const RecordMergerWorkflowStepper = () => {
   const activeStep = useStore(recordMergerStore, (state) => state.activeStep);
   const alignmentResult = useStore(recordMergerStore, (state) => state.alignmentResult);
   const consensusResult = useStore(recordMergerStore, (state) => state.consensusResult);
+  const matchKeyField = useStore(recordMergerStore, (state) => state.matchKeyField);
+  const mergedMetadataValues = useStore(recordMergerStore, (state) => state.mergedMetadataValues);
+  const parsedMetadata = useStore(recordMergerStore, (state) => state.parsedMetadata);
   const setActiveStep = useStore(recordMergerStore, (state) => state.setActiveStep);
+
+  const unresolvedMetadataCount = useMemo(() => {
+    if (!consensusResult) {
+      return 0;
+    }
+    const columns = getMetadataColumns(parsedMetadata);
+    const sourceOptions = computeSourceOptionsByColumn(
+      columns,
+      consensusResult.selectedIds,
+      parsedMetadata,
+      matchKeyField,
+    );
+    const differingColumns = computeDifferingMetadataColumns(columns, sourceOptions);
+    return countUnresolvedDifferingFields(differingColumns, mergedMetadataValues);
+  }, [consensusResult, matchKeyField, mergedMetadataValues, parsedMetadata]);
 
   const steps: StepItem[] = useMemo(() => [
     {
@@ -41,18 +65,18 @@ export const RecordMergerWorkflowStepper = () => {
       label: '2. Alignment & Consensus',
     },
     {
-      completed: false,
+      completed: Boolean(consensusResult) && unresolvedMetadataCount === 0,
       disabled: !alignmentResult || !consensusResult,
       id: 'REVIEW_MERGE',
       label: '3. Review Metadata',
     },
     {
       completed: false,
-      disabled: !consensusResult,
+      disabled: !consensusResult || unresolvedMetadataCount > 0,
       id: 'UPLOAD_COMBINED',
       label: '4. Upload Combined Record',
     },
-  ], [alignmentResult, consensusResult]);
+  ], [alignmentResult, consensusResult, unresolvedMetadataCount]);
 
   const onSelectSelectRecords = useCallback(() => {
     setActiveStep('SELECT_RECORDS');

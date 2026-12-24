@@ -25,7 +25,9 @@ import { PIPELINE_STATUS } from '../../models/pipeline.models';
 import {
   buildInitialMergedMetadataValues,
   buildMergedMetadataFromSourceRecord,
+  computeDifferingMetadataColumns,
   computeSourceOptionsByColumn,
+  countUnresolvedDifferingFields,
   getDefaultCombinedRecordId,
   getMetadataColumns,
   isIdMetadataColumn,
@@ -348,7 +350,31 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       }
     },
     selectSequences: (ids: string[]) => set({ selectedSequenceIds: Array.from(new Set(ids)) }),
-    setActiveStep: (step: RecordMergerStep) => set({ activeStep: step }),
+    setActiveStep: (step: RecordMergerStep) => {
+      if (step === 'UPLOAD_COMBINED') {
+        const {
+          consensusResult,
+          matchKeyField,
+          mergedMetadataValues,
+          parsedMetadata,
+        } = get();
+        if (!consensusResult) {
+          return;
+        }
+        const columns = getMetadataColumns(parsedMetadata);
+        const sourceOptions = computeSourceOptionsByColumn(
+          columns,
+          consensusResult.selectedIds,
+          parsedMetadata,
+          matchKeyField,
+        );
+        const differingColumns = computeDifferingMetadataColumns(columns, sourceOptions);
+        if (countUnresolvedDifferingFields(differingColumns, mergedMetadataValues) > 0) {
+          return;
+        }
+      }
+      set({ activeStep: step });
+    },
     setCombinedRecordId: (recordId: string) => {
       set((state) => {
         const columns = getMetadataColumns(state.parsedMetadata);

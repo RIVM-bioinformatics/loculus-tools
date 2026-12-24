@@ -259,18 +259,26 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
           </Button>
           <Button
             color={'primary'}
+            disabled={unresolvedCount > 0}
             endIcon={<ArrowForwardIcon />}
             onClick={onClickProceedToUpload}
             size={'small'}
             variant={'contained'}
           >
-            {'Next: Upload Combined Record'}
+            {unresolvedCount > 0
+              ? `Resolve ${unresolvedCount} Differing ${unresolvedCount === 1 ? 'Field' : 'Fields'}`
+              : 'Next: Upload Combined Record'}
           </Button>
         </Box>
       </Paper>
       {!hasLoadedMetadata && (
         <Alert severity={'info'}>
           {'No metadata TSV was loaded. Default metadata fields are shown below so you can curate the combined record metadata before uploading.'}
+        </Alert>
+      )}
+      {unresolvedCount > 0 && (
+        <Alert severity={'warning'}>
+          {`Resolve all ${differingColumns.length} differing metadata ${differingColumns.length === 1 ? 'field' : 'fields'} before continuing. ${unresolvedCount} ${unresolvedCount === 1 ? 'field remains' : 'fields remain'} unresolved.`}
         </Alert>
       )}
       {/* Original Source Records vs. Live Merged Metadata Table */}

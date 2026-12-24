@@ -22,7 +22,6 @@
     "@gen-epix/ui-core": "3.10.0",
     "@gen-epix/ui-core-components": "4.6.0",
     "@gen-epix/ui-core-form": "4.5.1",
-    "@jbrowse/react-linear-genome-view2": "^3.0.0",
     "@mui/icons-material": "9.5.0",
     "@mui/material": "9.5.0",
     "@mui/styled-engine": "9.5.0",

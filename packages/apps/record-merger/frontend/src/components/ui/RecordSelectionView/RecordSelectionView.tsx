@@ -220,7 +220,7 @@ export const RecordSelectionView = () => {
             color={'text.secondary'}
             variant={'caption'}
           >
-            {'The reference sequence is used strictly as the alignment target and JBrowse2 coordinate frame (excluded from consensus calling).'}
+            {'The reference sequence is used strictly as the alignment target and IGV.js coordinate frame (excluded from consensus calling).'}
           </Typography>
         </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexShrink: 0, flexWrap: 'wrap', gap: 1 }}>

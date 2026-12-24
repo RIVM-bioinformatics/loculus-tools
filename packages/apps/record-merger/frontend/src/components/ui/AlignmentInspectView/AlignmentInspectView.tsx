@@ -18,7 +18,7 @@ import { DownloadUtil } from '@gen-epix/ui-core/utils/DownloadUtil';
 import type { AlignmentResult } from '../../../models/pipeline.models';
 import { PIPELINE_STATUS } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
-import { JBrowseAlignmentView } from '../JBrowseAlignmentView';
+import { IgvAlignmentView } from '../IgvAlignmentView';
 import { PipelineParameterFields } from '../PipelineParameterFields';
 
 export type AlignmentInspectViewProps = {
@@ -174,8 +174,8 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
         </Box>
         <PipelineParameterFields layout={'row'} />
       </Paper>
-      {/* Interactive JBrowse2 Linear Genome View */}
-      <JBrowseAlignmentView alignmentResult={alignmentResult} />
+      {/* Interactive IGV.js Genome View */}
+      <IgvAlignmentView alignmentResult={alignmentResult} />
     </Box>
   );
 };

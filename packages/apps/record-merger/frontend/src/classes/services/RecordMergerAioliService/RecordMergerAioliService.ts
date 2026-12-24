@@ -67,7 +67,7 @@ export class RecordMergerAioliService {
 
   /**
    * Aligns only the selected input FASTA records against the reference genome
-   * and produces indexed BAM/reference Blob URLs for inspection in JBrowse2.
+   * and produces indexed BAM/reference Blob URLs for inspection in IGV.js.
    */
   public async runAlignment(options: AlignmentRunOptions): Promise<AlignmentResult> {
     const { onStageChange, preset, referenceSequence, selectedSequences } = options;

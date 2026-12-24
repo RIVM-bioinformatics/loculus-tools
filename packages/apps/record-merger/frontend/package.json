@@ -43,7 +43,7 @@
   "dependencies": {
     "@biowasm/aioli": "3.2.4",
     "@hookform/resolvers": "6.0.2",
-    "@jbrowse/react-linear-genome-view2": "^3.0.0",
+    "igv": "3.8.10",
     "i18next": "26.5.11",
     "lodash": "4.18.1",
     "tsyringe": "4.10.0",
@@ -104,9 +104,9 @@
       "types": "./src/components/ui/AlignmentInspectView/index.ts",
       "import": "./src/components/ui/AlignmentInspectView/index.ts"
     },
-    "./components/ui/JBrowseAlignmentView": {
-      "types": "./src/components/ui/JBrowseAlignmentView/index.ts",
-      "import": "./src/components/ui/JBrowseAlignmentView/index.ts"
+    "./components/ui/IgvAlignmentView": {
+      "types": "./src/components/ui/IgvAlignmentView/index.ts",
+      "import": "./src/components/ui/IgvAlignmentView/index.ts"
     },
     "./components/ui/MergeReviewView": {
       "types": "./src/components/ui/MergeReviewView/index.ts",
@@ -191,9 +191,9 @@
         "types": "./dist/components/ui/AlignmentInspectView/index.d.ts",
         "import": "./dist/components/ui/AlignmentInspectView/index.js"
       },
-      "./components/ui/JBrowseAlignmentView": {
-        "types": "./dist/components/ui/JBrowseAlignmentView/index.d.ts",
-        "import": "./dist/components/ui/JBrowseAlignmentView/index.js"
+      "./components/ui/IgvAlignmentView": {
+        "types": "./dist/components/ui/IgvAlignmentView/index.d.ts",
+        "import": "./dist/components/ui/IgvAlignmentView/index.js"
       },
       "./components/ui/MergeReviewView": {
         "types": "./dist/components/ui/MergeReviewView/index.d.ts",

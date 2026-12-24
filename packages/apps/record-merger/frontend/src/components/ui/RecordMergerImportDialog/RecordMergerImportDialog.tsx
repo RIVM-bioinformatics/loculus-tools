@@ -349,7 +349,7 @@ export const RecordMergerImportDialog = withDialog<RecordMergerImportDialogProps
             sx={{ display: 'block', mb: 2 }}
             variant={'caption'}
           >
-            {'Alignment target and JBrowse2 reference (excluded from consensus calling).'}
+            {'Alignment target and IGV.js reference (excluded from consensus calling).'}
           </Typography>
           <Tabs
             onChange={onChangeReferenceTab}

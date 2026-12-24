@@ -35,16 +35,16 @@ export const RecordMergerWorkflowStepper = () => {
       label: '1. Select Records',
     },
     {
-      completed: Boolean(consensusResult),
+      completed: Boolean(alignmentResult && consensusResult),
       disabled: !alignmentResult,
       id: 'INSPECT_ALIGNMENT',
-      label: '2. Inspect Alignment',
+      label: '2. Alignment & Consensus',
     },
     {
       completed: false,
       disabled: !alignmentResult || !consensusResult,
       id: 'REVIEW_MERGE',
-      label: '3. Review Merge',
+      label: '3. Review Metadata',
     },
     {
       completed: false,

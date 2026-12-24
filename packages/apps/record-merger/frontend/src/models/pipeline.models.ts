@@ -22,7 +22,9 @@ export type AlignmentResult = {
 export type ConsensusMode = 'bayesian' | 'simple';
 
 export type ConsensusParams = {
+  callAmbiguous: boolean;
   callFract: number;
+  hetFract: number;
   minDepth: number;
   mode: ConsensusMode;
   preset: Minimap2Preset;
@@ -31,6 +33,9 @@ export type ConsensusParams = {
 };
 
 export type ConsensusResult = {
+  consensusAlignments: ConsensusSamAlignment[];
+  consensusBaiBlobUrl: null | string;
+  consensusBamBlobUrl: null | string;
   consensusFasta: string;
   consensusHeader: string;
   consensusSequence: string;
@@ -38,6 +43,19 @@ export type ConsensusResult = {
   params: ConsensusParams;
   referenceId: string;
   selectedIds: string[];
+};
+
+export type ConsensusSamAlignment = {
+  cigar: string;
+  flag: number;
+  refStart: number;
+  seq: string;
+};
+
+export type GenomeLocus = {
+  chr: string;
+  end: number;
+  start: number;
 };
 
 export type Minimap2Preset = 'asm10' | 'asm20' | 'asm5' | 'map-ont' | 'sr';

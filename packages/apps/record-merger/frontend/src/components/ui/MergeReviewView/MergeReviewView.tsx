@@ -3,6 +3,7 @@ import {
   useMemo,
 } from 'react';
 import {
+  Alert,
   Box,
   Button,
   Chip,
@@ -33,26 +34,6 @@ export type MergeReviewViewProps = {
   consensusResult: ConsensusResult;
 };
 
-const MAX_REVIEW_METADATA_COLUMNS = 6;
-
-const computeBaseCounts = (sequence: string) => {
-  const counts = { a: 0, c: 0, g: 0, other: 0, t: 0 };
-  for (const ch of sequence.toUpperCase()) {
-    if (ch === 'A') {
-      counts.a += 1;
-    } else if (ch === 'C') {
-      counts.c += 1;
-    } else if (ch === 'G') {
-      counts.g += 1;
-    } else if (ch === 'T' || ch === 'U') {
-      counts.t += 1;
-    } else {
-      counts.other += 1;
-    }
-  }
-  return counts;
-};
-
 export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeReviewViewProps) => {
   const parsedFasta = useStore(recordMergerStore, (state) => state.parsedFasta);
   const parsedMetadata = useStore(recordMergerStore, (state) => state.parsedMetadata);
@@ -67,15 +48,28 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
     return map;
   }, [parsedFasta]);
 
-  const visibleMetadataColumns = useMemo(
-    () => (parsedMetadata?.columns ?? []).slice(0, MAX_REVIEW_METADATA_COLUMNS),
+  const metadataColumns = useMemo(
+    () => parsedMetadata?.columns ?? [],
     [parsedMetadata],
   );
 
-  const baseCounts = useMemo(
-    () => computeBaseCounts(consensusResult.consensusSequence),
-    [consensusResult.consensusSequence],
-  );
+  const differingColumns = useMemo(() => {
+    const differing = new Set<string>();
+    for (const col of metadataColumns) {
+      const uniqueValues = new Set<string>();
+      for (const id of consensusResult.selectedIds) {
+        const metaRec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
+        const value = metaRec?.[col]?.trim();
+        if (value) {
+          uniqueValues.add(value);
+        }
+      }
+      if (uniqueValues.size > 1) {
+        differing.add(col);
+      }
+    }
+    return differing;
+  }, [consensusResult.selectedIds, matchKeyField, metadataColumns, parsedMetadata]);
 
   const onClickBackToAlignment = useCallback(() => {
     setActiveStep('INSPECT_ALIGNMENT');
@@ -100,7 +94,7 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
         p: 2,
       }}
     >
-      {/* Top Action & Merge Summary Bar */}
+      {/* Top Action & Metadata Review Summary Bar */}
       <Paper
         sx={{
           alignItems: { md: 'center', xs: 'flex-start' },
@@ -120,11 +114,11 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             startIcon={<ArrowBackIcon />}
             variant={'outlined'}
           >
-            {'Back to Alignment'}
+            {'Back to Alignment & Consensus'}
           </Button>
           <Chip
             color={'primary'}
-            label={`${consensusResult.selectedIds.length} Records Merged`}
+            label={`${consensusResult.selectedIds.length} Source Records`}
             size={'small'}
           />
           <Chip
@@ -137,16 +131,16 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             size={'small'}
             variant={'outlined'}
           />
-          <Chip
-            label={`Mode: ${consensusResult.params.mode} (-d ${consensusResult.params.minDepth})`}
-            size={'small'}
-            variant={'outlined'}
-          />
-          <Chip
-            label={`Called in ${consensusResult.executionTimeMs} ms`}
-            size={'small'}
-            variant={'outlined'}
-          />
+          {metadataColumns.length > 0 && (
+            <Chip
+              color={differingColumns.size > 0 ? 'warning' : 'success'}
+              label={differingColumns.size > 0
+                ? `${differingColumns.size} of ${metadataColumns.length} metadata fields differ`
+                : `All ${metadataColumns.length} metadata fields consistent`}
+              size={'small'}
+              variant={'outlined'}
+            />
+          )}
         </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button
@@ -168,148 +162,118 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
           </Button>
         </Box>
       </Paper>
-      {/* Consensus Sequence & Selected Records / Metadata Summary */}
-      <Box sx={{ display: 'grid', flex: 1, gap: 2, gridTemplateColumns: { lg: '1fr 1.25fr', xs: '1fr' }, minHeight: 0 }}>
-        <Paper
-          sx={{ borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1.5, p: 2 }}
-          variant={'outlined'}
-        >
+      {metadataColumns.length === 0 && (
+        <Alert severity={'info'}>
+          {'No metadata TSV was loaded. You can still review the source record IDs below and fill in combined metadata fields in the next step.'}
+        </Alert>
+      )}
+      {/* Full-Width Source Records Metadata Review */}
+      <Paper
+        sx={{ borderRadius: 2, display: 'flex', flex: 1, flexDirection: 'column', gap: 1.5, minHeight: 0, overflow: 'hidden', p: 2 }}
+        variant={'outlined'}
+      >
+        <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
           <Typography
             sx={{ fontWeight: 700 }}
             variant={'subtitle1'}
           >
-            {'Called Consensus Sequence'}
+            {'Source Records Metadata Review'}
           </Typography>
-          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75 }}>
-            <Chip
-              label={`A: ${baseCounts.a}`}
-              size={'small'}
-              variant={'outlined'}
-            />
-            <Chip
-              label={`C: ${baseCounts.c}`}
-              size={'small'}
-              variant={'outlined'}
-            />
-            <Chip
-              label={`G: ${baseCounts.g}`}
-              size={'small'}
-              variant={'outlined'}
-            />
-            <Chip
-              label={`T: ${baseCounts.t}`}
-              size={'small'}
-              variant={'outlined'}
-            />
-            <Chip
-              color={baseCounts.other > 0 ? 'warning' : 'default'}
-              label={`N / Ambiguous: ${baseCounts.other}`}
-              size={'small'}
-              variant={'outlined'}
-            />
-          </Box>
-          <Box
-            component={'pre'}
-            sx={{
-              backgroundColor: 'action.hover',
-              border: '1px solid',
-              borderColor: 'divider',
-              borderRadius: 1,
-              flex: 1,
-              fontFamily: 'monospace',
-              fontSize: '0.75rem',
-              m: 0,
-              maxHeight: 440,
-              minHeight: 240,
-              overflow: 'auto',
-              p: 1.5,
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-all',
-            }}
-          >
-            {consensusResult.consensusFasta}
-          </Box>
-        </Paper>
-        <Paper
-          sx={{ borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 1.5, overflow: 'hidden', p: 2 }}
-          variant={'outlined'}
-        >
           <Typography
-            sx={{ fontWeight: 700 }}
-            variant={'subtitle1'}
+            color={'text.secondary'}
+            variant={'caption'}
           >
-            {'Source Records & Metadata Summary'}
+            {'Shared metadata values across selected source records will be pre-filled in the upload step; differing fields are highlighted for resolution.'}
           </Typography>
-          <TableContainer sx={{ flex: 1, maxHeight: 480 }}>
-            <Table
-              size={'small'}
-              stickyHeader
-            >
-              <TableHead>
-                <TableRow>
-                  <TableCell sx={{ fontWeight: 700 }}>
-                    {'Sequence ID'}
-                  </TableCell>
-                  <TableCell
-                    align={'right'}
-                    sx={{ fontWeight: 700 }}
-                  >
-                    {'Length (bp)'}
-                  </TableCell>
-                  {visibleMetadataColumns.map((col) => (
+        </Box>
+        <TableContainer sx={{ flex: 1, overflow: 'auto' }}>
+          <Table
+            size={'small'}
+            stickyHeader
+          >
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
+                  {'Sequence ID'}
+                </TableCell>
+                <TableCell
+                  align={'right'}
+                  sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
+                >
+                  {'Length (bp)'}
+                </TableCell>
+                {metadataColumns.map((col) => {
+                  const hasDiff = differingColumns.has(col);
+                  return (
                     <TableCell
                       key={col}
-                      sx={{ fontWeight: 700 }}
+                      sx={{ fontWeight: 700, whiteSpace: 'nowrap' }}
                     >
-                      {col}
+                      <Box sx={{ alignItems: 'center', display: 'inline-flex', gap: 0.75 }}>
+                        <span>
+                          {col}
+                        </span>
+                        {hasDiff && (
+                          <Chip
+                            color={'warning'}
+                            label={'Differs'}
+                            size={'small'}
+                            sx={{ fontSize: '0.65rem', height: 18 }}
+                            variant={'outlined'}
+                          />
+                        )}
+                      </Box>
                     </TableCell>
-                  ))}
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {consensusResult.selectedIds.map((id) => {
-                  const metaRec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
-                  const seqLength = sequenceMap.get(id);
-                  return (
-                    <TableRow
-                      hover
-                      key={id}
-                    >
-                      <TableCell>
-                        <Typography
-                          sx={{ fontFamily: 'monospace', fontWeight: 600 }}
-                          variant={'body2'}
-                        >
-                          {id}
-                        </Typography>
-                      </TableCell>
-                      <TableCell align={'right'}>
-                        <Typography
-                          sx={{ fontFamily: 'monospace' }}
-                          variant={'body2'}
-                        >
-                          {seqLength !== undefined ? seqLength.toLocaleString() : '—'}
-                        </Typography>
-                      </TableCell>
-                      {visibleMetadataColumns.map((col) => (
-                        <TableCell key={col}>
-                          <Typography
-                            noWrap
-                            sx={{ maxWidth: 160 }}
-                            variant={'body2'}
-                          >
-                            {metaRec?.[col] || '—'}
-                          </Typography>
-                        </TableCell>
-                      ))}
-                    </TableRow>
                   );
                 })}
-              </TableBody>
-            </Table>
-          </TableContainer>
-        </Paper>
-      </Box>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {consensusResult.selectedIds.map((id) => {
+                const metaRec = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
+                const seqLength = sequenceMap.get(id);
+                return (
+                  <TableRow
+                    hover
+                    key={id}
+                  >
+                    <TableCell>
+                      <Typography
+                        sx={{ fontFamily: 'monospace', fontWeight: 600, whiteSpace: 'nowrap' }}
+                        variant={'body2'}
+                      >
+                        {id}
+                      </Typography>
+                    </TableCell>
+                    <TableCell align={'right'}>
+                      <Typography
+                        sx={{ fontFamily: 'monospace', whiteSpace: 'nowrap' }}
+                        variant={'body2'}
+                      >
+                        {seqLength !== undefined ? seqLength.toLocaleString() : '—'}
+                      </Typography>
+                    </TableCell>
+                    {metadataColumns.map((col) => (
+                      <TableCell
+                        key={col}
+                        sx={differingColumns.has(col) ? { backgroundColor: 'action.hover' } : undefined}
+                      >
+                        <Typography
+                          noWrap
+                          sx={{ maxWidth: 220 }}
+                          variant={'body2'}
+                        >
+                          {metaRec?.[col] || '—'}
+                        </Typography>
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Paper>
     </Box>
   );
 };

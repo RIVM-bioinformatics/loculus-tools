@@ -292,7 +292,7 @@ export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedReco
             startIcon={<ArrowBackIcon />}
             variant={'outlined'}
           >
-            {'Back to Review Merge'}
+            {'Back to Metadata Review'}
           </Button>
           <Chip
             color={'primary'}

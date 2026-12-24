@@ -1,4 +1,9 @@
-import { useCallback } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   Alert,
   Box,
@@ -11,13 +16,20 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import FileDownloadOutlinedIcon from '@mui/icons-material/FileDownloadOutlined';
+import MergeTypeIcon from '@mui/icons-material/MergeType';
 import RefreshIcon from '@mui/icons-material/Refresh';
+import type { Browser } from 'igv';
 import { useStore } from 'zustand';
 import { DownloadUtil } from '@gen-epix/ui-core/utils/DownloadUtil';
+import { ExportUtil } from '@rivm-loculus-tools/common-frontend/utils/ExportUtil';
 
-import type { AlignmentResult } from '../../../models/pipeline.models';
+import type {
+  AlignmentResult,
+  GenomeLocus,
+} from '../../../models/pipeline.models';
 import { PIPELINE_STATUS } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
+import { ConsensusSequenceView } from '../ConsensusSequenceView';
 import { IgvAlignmentView } from '../IgvAlignmentView';
 import { PipelineParameterFields } from '../PipelineParameterFields';
 
@@ -26,16 +38,56 @@ export type AlignmentInspectViewProps = {
 };
 
 export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewProps) => {
+  const consensusResult = useStore(recordMergerStore, (state) => state.consensusResult);
   const pipelineStatus = useStore(recordMergerStore, (state) => state.pipelineStatus);
   const pipelineError = useStore(recordMergerStore, (state) => state.pipelineError);
   const setActiveStep = useStore(recordMergerStore, (state) => state.setActiveStep);
   const runAlignment = useStore(recordMergerStore, (state) => state.runAlignment);
   const runConsensus = useStore(recordMergerStore, (state) => state.runConsensus);
 
+  const igvBrowserRef = useRef<Browser | null>(null);
+  const [visibleLocus, setVisibleLocus] = useState<GenomeLocus>(() => ({
+    chr: alignmentResult.referenceId,
+    end: alignmentResult.referenceLength,
+    start: 1,
+  }));
+
+  useEffect(() => {
+    setVisibleLocus({
+      chr: alignmentResult.referenceId,
+      end: alignmentResult.referenceLength,
+      start: 1,
+    });
+  }, [alignmentResult.referenceId, alignmentResult.referenceLength]);
+
   const isRunning =
     pipelineStatus === PIPELINE_STATUS.ALIGNING ||
     pipelineStatus === PIPELINE_STATUS.SORTING_INDEXING ||
     pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS;
+
+  const onBrowserReady = useCallback((browser: Browser | null) => {
+    igvBrowserRef.current = browser;
+  }, []);
+
+  const onLocusChange = useCallback((locus: GenomeLocus) => {
+    setVisibleLocus(locus);
+  }, []);
+
+  const onNavigateLocus = useCallback((locus: GenomeLocus) => {
+    igvBrowserRef.current?.search(`${locus.chr}:${locus.start}-${locus.end}`);
+  }, []);
+
+  const onResetZoom = useCallback(() => {
+    igvBrowserRef.current?.search(`${alignmentResult.referenceId}:1-${alignmentResult.referenceLength}`);
+  }, [alignmentResult.referenceId, alignmentResult.referenceLength]);
+
+  const onZoomIn = useCallback(() => {
+    igvBrowserRef.current?.zoomIn();
+  }, []);
+
+  const onZoomOut = useCallback(() => {
+    igvBrowserRef.current?.zoomOut();
+  }, []);
 
   const onClickBackToSelection = useCallback(() => {
     setActiveStep('SELECT_RECORDS');
@@ -45,6 +97,12 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
     DownloadUtil.createDownloadUrl(alignmentResult.bamBlobUrl, 'aligned.sorted.bam');
   }, [alignmentResult.bamBlobUrl]);
 
+  const onClickDownloadConsensus = useCallback(() => {
+    if (consensusResult?.consensusFasta) {
+      ExportUtil.downloadFastaFile(consensusResult.consensusFasta, 'merged_consensus.fasta');
+    }
+  }, [consensusResult]);
+
   const onClickRerunAlignment = useCallback(async () => {
     await runAlignment();
   }, [runAlignment]);
@@ -52,6 +110,10 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
   const onClickRunConsensus = useCallback(async () => {
     await runConsensus();
   }, [runConsensus]);
+
+  const onClickProceedToMetadataReview = useCallback(() => {
+    setActiveStep('REVIEW_MERGE');
+  }, [setActiveStep]);
 
   return (
     <Box
@@ -64,7 +126,7 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
         p: 2,
       }}
     >
-      {/* Top Action & Alignment Summary Bar */}
+      {/* Top Action & Alignment/Consensus Summary Bar */}
       <Paper
         sx={{
           alignItems: { md: 'center', xs: 'flex-start' },
@@ -101,11 +163,21 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
             size={'small'}
             variant={'outlined'}
           />
-          <Chip
-            label={`Aligned in ${alignmentResult.executionTimeMs} ms`}
-            size={'small'}
-            variant={'outlined'}
-          />
+          {consensusResult && (
+            <>
+              <Chip
+                color={'success'}
+                label={`Consensus: ${consensusResult.consensusSequence.length.toLocaleString()} bp`}
+                size={'small'}
+                variant={'outlined'}
+              />
+              <Chip
+                label={`Mode: ${consensusResult.params.mode} (-d ${consensusResult.params.minDepth}${consensusResult.params.callAmbiguous ? ', IUPAC' : ''})`}
+                size={'small'}
+                variant={'outlined'}
+              />
+            </>
+          )}
         </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1 }}>
           <Button
@@ -114,7 +186,16 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
             startIcon={<FileDownloadOutlinedIcon />}
             variant={'outlined'}
           >
-            {'Download Sorted BAM'}
+            {'Download BAM'}
+          </Button>
+          <Button
+            disabled={!consensusResult}
+            onClick={onClickDownloadConsensus}
+            size={'small'}
+            startIcon={<FileDownloadOutlinedIcon />}
+            variant={'outlined'}
+          >
+            {'Download Consensus'}
           </Button>
           <Button
             disabled={isRunning}
@@ -126,19 +207,28 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
             {'Re-run Alignment'}
           </Button>
           <Button
-            color={'primary'}
             disabled={isRunning}
-            endIcon={isRunning ? (
+            onClick={onClickRunConsensus}
+            size={'small'}
+            startIcon={isRunning ? (
               <CircularProgress
                 color={'inherit'}
                 size={16}
               />
-            ) : <ArrowForwardIcon />}
-            onClick={onClickRunConsensus}
+            ) : <MergeTypeIcon />}
+            variant={'outlined'}
+          >
+            {consensusResult ? 'Re-call Consensus' : 'Call Consensus'}
+          </Button>
+          <Button
+            color={'primary'}
+            disabled={!consensusResult || isRunning}
+            endIcon={<ArrowForwardIcon />}
+            onClick={onClickProceedToMetadataReview}
             size={'small'}
             variant={'contained'}
           >
-            {'Call Consensus & Review Merge'}
+            {'Next: Review Metadata'}
           </Button>
         </Box>
       </Paper>
@@ -147,7 +237,7 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
           {pipelineError}
         </Alert>
       )}
-      {/* Consensus Parameters Preview / Tuning Strip */}
+      {/* Alignment & Consensus Parameters Tuning Strip */}
       <Paper
         sx={{
           borderRadius: 2,
@@ -158,7 +248,7 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
         }}
         variant={'outlined'}
       >
-        <Box sx={{ alignItems: 'center', display: 'flex', justifyContent: 'space-between' }}>
+        <Box sx={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 1, justifyContent: 'space-between' }}>
           <Typography
             sx={{ fontWeight: 700 }}
             variant={'subtitle2'}
@@ -169,13 +259,34 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
             color={'text.secondary'}
             variant={'caption'}
           >
-            {'Inspect the read alignments below, adjust consensus calling options if needed, then proceed to review the merge.'}
+            {'Zoom or pan in IGV.js to inspect alignments and the called consensus together. Adjust parameters and re-call consensus to update in place.'}
           </Typography>
         </Box>
         <PipelineParameterFields layout={'row'} />
       </Paper>
-      {/* Interactive IGV.js Genome View */}
-      <IgvAlignmentView alignmentResult={alignmentResult} />
+      {/* Interactive IGV.js Alignment & Consensus Tracks */}
+      <IgvAlignmentView
+        alignmentResult={alignmentResult}
+        consensusResult={consensusResult}
+        onBrowserReady={onBrowserReady}
+        onLocusChange={onLocusChange}
+      />
+      {/* Synchronized Called Consensus Sequence Panel */}
+      {consensusResult ? (
+        <ConsensusSequenceView
+          alignmentResult={alignmentResult}
+          consensusResult={consensusResult}
+          onNavigateLocus={onNavigateLocus}
+          onResetZoom={onResetZoom}
+          onZoomIn={onZoomIn}
+          onZoomOut={onZoomOut}
+          visibleLocus={visibleLocus}
+        />
+      ) : (
+        <Alert severity={'info'}>
+          {'No consensus sequence is available yet. Adjust consensus parameters above and click "Call Consensus".'}
+        </Alert>
+      )}
     </Box>
   );
 };

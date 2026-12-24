@@ -71,8 +71,22 @@ const revokeAlignmentUrls = (result: AlignmentResult | null): void => {
   URL.revokeObjectURL(result.referenceFaiBlobUrl);
 };
 
+const revokeConsensusUrls = (result: ConsensusResult | null): void => {
+  if (!result) {
+    return;
+  }
+  if (result.consensusBamBlobUrl) {
+    URL.revokeObjectURL(result.consensusBamBlobUrl);
+  }
+  if (result.consensusBaiBlobUrl) {
+    URL.revokeObjectURL(result.consensusBaiBlobUrl);
+  }
+};
+
 const createDefaultConsensusParams = (): ConsensusParams => ({
+  callAmbiguous: true,
   callFract: 0.5,
+  hetFract: 0.5,
   minDepth: 1,
   mode: 'simple',
   preset: 'asm5',
@@ -119,6 +133,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
     },
     resetPipeline: () => {
       revokeAlignmentUrls(get().alignmentResult);
+      revokeConsensusUrls(get().consensusResult);
       set({
         activeStep: 'SELECT_RECORDS',
         alignmentResult: null,
@@ -130,6 +145,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
     runAlignment: async () => {
       const {
         alignmentResult: previousAlignment,
+        consensusResult: previousConsensus,
         parsedFasta,
         parsedReferenceFasta,
         pipelineParams,
@@ -152,6 +168,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       }
 
       revokeAlignmentUrls(previousAlignment);
+      revokeConsensusUrls(previousConsensus);
       set({
         alignmentResult: null,
         consensusResult: null,
@@ -159,22 +176,16 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         pipelineStatus: PIPELINE_STATUS.ALIGNING,
       });
 
+      const service = container.resolve(RecordMergerAioliService);
+      let alignmentResult: AlignmentResult;
+
       try {
-        const service = container.resolve(RecordMergerAioliService);
-        const result = await service.runAlignment({
+        alignmentResult = await service.runAlignment({
           onStageChange: (stage) => set({ pipelineStatus: stage }),
           preset: pipelineParams.preset,
           referenceSequence,
           selectedSequences,
         });
-
-        set({
-          activeStep: 'INSPECT_ALIGNMENT',
-          alignmentResult: result,
-          pipelineError: null,
-          pipelineStatus: PIPELINE_STATUS.SUCCESS,
-        });
-        return result;
       } catch (err: unknown) {
         console.error('[recordMergerStore] Error during Biowasm alignment execution:', err);
         const message = err instanceof Error ? err.message : 'Failed to execute sequence alignment.';
@@ -184,9 +195,46 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         });
         return null;
       }
+
+      set({
+        activeStep: 'INSPECT_ALIGNMENT',
+        alignmentResult,
+        pipelineError: null,
+        pipelineStatus: PIPELINE_STATUS.CALLING_CONSENSUS,
+      });
+
+      try {
+        const consensusResult = await service.runConsensus({
+          alignmentResult,
+          onStageChange: (stage) => set({ pipelineStatus: stage }),
+          params: get().pipelineParams,
+        });
+
+        set({
+          activeStep: 'INSPECT_ALIGNMENT',
+          consensusResult,
+          pipelineError: null,
+          pipelineStatus: PIPELINE_STATUS.SUCCESS,
+        });
+      } catch (err: unknown) {
+        console.error('[recordMergerStore] Error during Biowasm consensus calling:', err);
+        const message = err instanceof Error ? err.message : 'Failed to execute samtools consensus.';
+        set({
+          activeStep: 'INSPECT_ALIGNMENT',
+          consensusResult: null,
+          pipelineError: message,
+          pipelineStatus: PIPELINE_STATUS.ERROR,
+        });
+      }
+
+      return alignmentResult;
     },
     runConsensus: async () => {
-      const { alignmentResult, pipelineParams } = get();
+      const {
+        alignmentResult,
+        consensusResult: previousConsensus,
+        pipelineParams,
+      } = get();
       if (!alignmentResult) {
         const message = 'Please run sequence alignment before calling consensus.';
         set({ pipelineError: message, pipelineStatus: PIPELINE_STATUS.ERROR });
@@ -194,7 +242,6 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       }
 
       set({
-        consensusResult: null,
         pipelineError: null,
         pipelineStatus: PIPELINE_STATUS.CALLING_CONSENSUS,
       });
@@ -208,16 +255,18 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         });
 
         set({
-          activeStep: 'REVIEW_MERGE',
+          activeStep: 'INSPECT_ALIGNMENT',
           consensusResult: result,
           pipelineError: null,
           pipelineStatus: PIPELINE_STATUS.SUCCESS,
         });
+        revokeConsensusUrls(previousConsensus);
         return result;
       } catch (err: unknown) {
         console.error('[recordMergerStore] Error during Biowasm consensus calling:', err);
         const message = err instanceof Error ? err.message : 'Failed to execute samtools consensus.';
         set({
+          activeStep: 'INSPECT_ALIGNMENT',
           pipelineError: message,
           pipelineStatus: PIPELINE_STATUS.ERROR,
         });

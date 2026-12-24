@@ -53,6 +53,16 @@ export const PipelineParameterFields = ({
     setConsensusParams({ callFract: clamped });
   }, [setConsensusParams]);
 
+  const onChangeHetFract = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const parsed = parseFloat(event.target.value);
+    const clamped = Number.isNaN(parsed) ? 0.5 : Math.min(1, Math.max(0, parsed));
+    setConsensusParams({ hetFract: clamped });
+  }, [setConsensusParams]);
+
+  const onChangeCallAmbiguous = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    setConsensusParams({ callAmbiguous: event.target.checked });
+  }, [setConsensusParams]);
+
   const onChangeShowIns = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     setConsensusParams({ showIns: event.target.checked });
   }, [setConsensusParams]);
@@ -151,6 +161,18 @@ export const PipelineParameterFields = ({
               value={pipelineParams.callFract}
             />
           )}
+          {pipelineParams.mode === 'simple' && pipelineParams.callAmbiguous && (
+            <TextField
+              helperText={isRow ? undefined : 'Min 2nd/1st allele ratio for IUPAC calls (0.0 - 1.0)'}
+              label={'Het Fraction (-H)'}
+              onChange={onChangeHetFract}
+              size={'small'}
+              slotProps={{ htmlInput: { max: 1, min: 0, step: 0.05 } }}
+              sx={isRow ? { width: 150 } : undefined}
+              type={'number'}
+              value={pipelineParams.hetFract}
+            />
+          )}
           <Box
             sx={{
               alignItems: isRow ? 'center' : 'flex-start',
@@ -161,6 +183,20 @@ export const PipelineParameterFields = ({
               pt: isRow ? 0.5 : 0,
             }}
           >
+            <FormControlLabel
+              control={(
+                <Switch
+                  checked={pipelineParams.callAmbiguous}
+                  onChange={onChangeCallAmbiguous}
+                  size={'small'}
+                />
+              )}
+              label={(
+                <Typography variant={'caption'}>
+                  {'IUPAC ambiguity codes (--ambig)'}
+                </Typography>
+              )}
+            />
             <FormControlLabel
               control={(
                 <Switch

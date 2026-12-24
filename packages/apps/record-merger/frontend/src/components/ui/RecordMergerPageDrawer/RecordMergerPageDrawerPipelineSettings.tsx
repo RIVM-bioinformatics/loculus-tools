@@ -58,7 +58,7 @@ export const RecordMergerPageDrawerPipelineSettings = () => {
           sx={{ py: 0.9 }}
           variant={'contained'}
         >
-          {alignmentResult ? 'Re-run Alignment' : 'Run Alignment'}
+          {alignmentResult ? 'Re-run Alignment & Consensus' : 'Run Alignment & Consensus'}
         </Button>
         <Button
           color={'secondary'}
@@ -69,7 +69,7 @@ export const RecordMergerPageDrawerPipelineSettings = () => {
           sx={{ py: 0.9 }}
           variant={'outlined'}
         >
-          {'Call Consensus'}
+          {consensusResult ? 'Re-call Consensus' : 'Call Consensus'}
         </Button>
       </Box>
       {pipelineStatus === PIPELINE_STATUS.ERROR && pipelineError && (

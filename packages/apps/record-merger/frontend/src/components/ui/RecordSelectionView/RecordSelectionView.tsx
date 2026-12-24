@@ -254,7 +254,7 @@ export const RecordSelectionView = () => {
             ) : <MergeTypeIcon />}
             variant={'contained'}
           >
-            {`Align Selected Records (${selectedSequenceIds.length} selected)`}
+            {`Align & Call Consensus (${selectedSequenceIds.length} selected)`}
           </Button>
         </Box>
       </Paper>

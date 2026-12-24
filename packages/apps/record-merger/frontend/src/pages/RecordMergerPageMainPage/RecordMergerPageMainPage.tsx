@@ -62,7 +62,7 @@ export const RecordMergerPageMainPage = () => {
     >
       {!hasDataset && (
         <FastaNotLoaded
-          description={'Load one or more FASTA sequence files alongside a reference sequence to select records, inspect alignments in IGV.js, review the consensus merge, and upload the combined record.'}
+          description={'Load one or more FASTA sequence files alongside a reference sequence to select records, inspect alignments and called consensus in IGV.js, review metadata, and upload the combined record.'}
           icon={<MergeTypeOutlinedIcon sx={{ color: 'text.disabled', fontSize: 72 }} />}
           title={'No Records Loaded'}
         />

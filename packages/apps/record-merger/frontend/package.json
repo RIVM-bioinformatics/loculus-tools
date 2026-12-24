@@ -104,6 +104,10 @@
       "types": "./src/components/ui/AlignmentInspectView/index.ts",
       "import": "./src/components/ui/AlignmentInspectView/index.ts"
     },
+    "./components/ui/ConsensusSequenceView": {
+      "types": "./src/components/ui/ConsensusSequenceView/index.ts",
+      "import": "./src/components/ui/ConsensusSequenceView/index.ts"
+    },
     "./components/ui/IgvAlignmentView": {
       "types": "./src/components/ui/IgvAlignmentView/index.ts",
       "import": "./src/components/ui/IgvAlignmentView/index.ts"
@@ -168,6 +172,10 @@
       "types": "./src/theme/demoTheme/index.ts",
       "import": "./src/theme/demoTheme/index.ts"
     },
+    "./utils/ConsensusCoordinateUtil": {
+      "types": "./src/utils/ConsensusCoordinateUtil/index.ts",
+      "import": "./src/utils/ConsensusCoordinateUtil/index.ts"
+    },
     "./utils/RecordMergerStandardConfigUtil": {
       "types": "./src/utils/RecordMergerStandardConfigUtil/index.ts",
       "import": "./src/utils/RecordMergerStandardConfigUtil/index.ts"
@@ -190,6 +198,10 @@
       "./components/ui/AlignmentInspectView": {
         "types": "./dist/components/ui/AlignmentInspectView/index.d.ts",
         "import": "./dist/components/ui/AlignmentInspectView/index.js"
+      },
+      "./components/ui/ConsensusSequenceView": {
+        "types": "./dist/components/ui/ConsensusSequenceView/index.d.ts",
+        "import": "./dist/components/ui/ConsensusSequenceView/index.js"
       },
       "./components/ui/IgvAlignmentView": {
         "types": "./dist/components/ui/IgvAlignmentView/index.d.ts",
@@ -254,6 +266,10 @@
       "./theme/demoTheme": {
         "types": "./dist/theme/demoTheme/index.d.ts",
         "import": "./dist/theme/demoTheme/index.js"
+      },
+      "./utils/ConsensusCoordinateUtil": {
+        "types": "./dist/utils/ConsensusCoordinateUtil/index.d.ts",
+        "import": "./dist/utils/ConsensusCoordinateUtil/index.js"
       },
       "./utils/RecordMergerStandardConfigUtil": {
         "types": "./dist/utils/RecordMergerStandardConfigUtil/index.d.ts",

@@ -24,6 +24,7 @@ import type { UploadToLoculusModalRefMethods } from '@rivm-loculus-tools/common-
 import { UploadToLoculusModal } from '@rivm-loculus-tools/common-frontend/components/loculus/UploadToLoculusModal';
 import { WindowService } from '@gen-epix/ui-core/classes/services/WindowService';
 import { useConfig } from '@rivm-loculus-tools/common-frontend/hooks/useConfig';
+import { useFastaDataTransfer } from '@rivm-loculus-tools/common-frontend/hooks/useFastaDataTransfer';
 
 import { EditorWorkerService } from '../../../classes/services/EditorWorkerService';
 import { SequenceEditorEventBusService } from '../../../classes/services/SequenceEditorEventBusService';
@@ -57,6 +58,8 @@ import { SequenceEditorSearchBar } from '../SequenceEditorSearchBar';
 import type { SequenceEditorRealignModalRefMethods } from '../SequenceEditorRealignModal';
 import { SequenceEditorRealignModal } from '../SequenceEditorRealignModal';
 import type { SequenceEditorConfig } from '../../../models/config.models';
+import { SequenceEditorMenu } from '../SequenceEditorMenu';
+import { SequenceActionsBar } from '../SequenceActionsBar';
 
 import { SequenceEditorStatusBar } from './SequenceEditorStatusBar';
 import type { SequenceEditorGotoPositionDialogRefMethods } from './SequenceEditorGotoPositionDialog';
@@ -64,6 +67,7 @@ import { SequenceEditorGotoPositionDialog } from './SequenceEditorGotoPositionDi
 
 export const SequenceEditor = () => {
   const config = useConfig<SequenceEditorConfig>();
+  const transferFastaData = useFastaDataTransfer();
   const isRealigning = useStore(sequenceEditorStore, (state) => state.isRealigning);
   const rawFasta = useStore(sequenceEditorStore, (state) => state.rawFasta);
   const setEngineMeta = useStore(sequenceEditorStore, (state) => state.setEngineMeta);
@@ -1125,32 +1129,10 @@ export const SequenceEditor = () => {
         if (!config.phylogenyViewerUrl) {
           return;
         }
-        const fasta = await editorService.exportUngappedFasta();
-        const metaData = sequenceEditorStore.getState().rawMetadata;
-        const viewerOrigin = new URL(config.phylogenyViewerUrl).origin;
-        const browserWindow = container.resolve(WindowService).window;
-        let phylogenyViewerWindow: null | Window = null;
-        const handleViewerReady = (event: MessageEvent<unknown>) => {
-          if (
-            event.origin !== viewerOrigin
-            || event.source !== phylogenyViewerWindow
-            || typeof event.data !== 'object'
-            || event.data === null
-            || !('type' in event.data)
-            || event.data.type !== 'data-receiver-ready'
-          ) {
-            return;
-          }
-
-          browserWindow.removeEventListener('message', handleViewerReady);
-          phylogenyViewerWindow?.postMessage({ fasta, metaData, type: 'import-data' }, viewerOrigin);
-        };
-        // eslint-disable-next-line @eslint-react/web-api-no-leaked-event-listener
-        browserWindow.addEventListener('message', handleViewerReady);
-        phylogenyViewerWindow = browserWindow.open(config.phylogenyViewerUrl);
-        if (!phylogenyViewerWindow) {
-          browserWindow.removeEventListener('message', handleViewerReady);
-        }
+        await transferFastaData(config.phylogenyViewerUrl, async () => ({
+          fasta: await editorService.exportGappedFasta(),
+          metaData: sequenceEditorStore.getState().rawMetadata,
+        }));
       }),
     ];
     return () => {
@@ -1160,7 +1142,7 @@ export const SequenceEditor = () => {
       removers.forEach(remover => remover());
       editorService.cancelRealign();
     };
-  }, [editorService, selectionSubject, updateMeta, updateVisibleRange, metaSubject, config.phylogenyViewerUrl]);
+  }, [editorService, selectionSubject, updateMeta, updateVisibleRange, metaSubject, config.phylogenyViewerUrl, transferFastaData, preventMutations]);
 
   useEffect(() => {
     updateVisibleRange();

@@ -1,0 +1,64 @@
+{
+  "drop": {
+    "columns": [
+      "accession",
+      "accessionVersion",
+      "version",
+      "versionStatus",
+      "revoked",
+      "revocationStatus",
+      "submitter",
+      "submittedBy",
+      "submissionDate",
+      "groupName",
+      "completeness",
+      "genotype",
+      "clade",
+      "frameShifts",
+      "reversionMutations",
+      "stopCodons",
+      "length"
+    ],
+    "patterns": [
+      "*completeness*",
+      "*frameshift*",
+      "*nucleotideMutation*",
+      "*aminoAcidMutation*",
+      "*nucleotideInsertion*",
+      "*aminoAcidInsertion*",
+      "*nucleotideDeletion*",
+      "*aminoAcidDeletion*",
+      "*alignedSequence*",
+      "*unalignedSequence*",
+      "*DeletedNucs*",
+      "*UnknownNucs*",
+      "*AmbiguousNucs*",
+      "*totalSnps*"
+    ]
+  },
+  "derived": {
+    "submissionId": {
+      "addIfMissing": true,
+      "pattern": "merged_{sourceIds}",
+      "readOnly": true,
+      "required": true,
+      "sourceIdSeparator": "_",
+      "sourceIdField": "submissionId",
+      "strategy": "mergedSourceIds"
+    },
+    "sequencingBarcode": {
+      "addIfMissing": true,
+      "pattern": "merged_{sourceIds}",
+      "readOnly": false,
+      "required": true,
+      "sourceIdSeparator": "_",
+      "strategy": "mergedSourceIds"
+    },
+    "groupId": {
+      "addIfMissing": true,
+      "strategy": "sharedSourceValue",
+      "required": true,
+      "readOnly": true
+    }
+  }
+}

@@ -9,7 +9,10 @@ import MergeTypeIcon from '@mui/icons-material/MergeType';
 import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import { useStore } from 'zustand';
 
-import { PIPELINE_STATUS } from '../../../models/pipeline.models';
+import {
+  isPipelineRunning,
+  PIPELINE_STATUS,
+} from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 import { PipelineParameterFields } from '../PipelineParameterFields';
 import { StatusChip } from '../StatusChip';
@@ -24,10 +27,7 @@ export const RecordMergerPageDrawerPipelineSettings = () => {
   const runAlignment = useStore(recordMergerStore, (state) => state.runAlignment);
   const runConsensus = useStore(recordMergerStore, (state) => state.runConsensus);
 
-  const isRunning =
-    pipelineStatus === PIPELINE_STATUS.ALIGNING ||
-    pipelineStatus === PIPELINE_STATUS.SORTING_INDEXING ||
-    pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS;
+  const isRunning = isPipelineRunning(pipelineStatus);
 
   const canAlign = selectedSequenceIds.length > 0 && Boolean(parsedReferenceFasta?.sequences?.length);
   const canCallConsensus = Boolean(alignmentResult);

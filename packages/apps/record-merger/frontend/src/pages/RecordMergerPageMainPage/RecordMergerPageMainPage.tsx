@@ -15,7 +15,10 @@ import { RecordMergerWorkflowStepper } from '../../components/ui/RecordMergerWor
 import { RecordSelectionView } from '../../components/ui/RecordSelectionView';
 import { UploadCombinedRecordView } from '../../components/ui/UploadCombinedRecordView';
 import type { RecordMergerConfig } from '../../models/config.models';
-import { PIPELINE_STATUS } from '../../models/pipeline.models';
+import {
+  isPipelineRunning,
+  PIPELINE_STATUS,
+} from '../../models/pipeline.models';
 import { recordMergerStore } from '../../stores/recordMergerStore';
 
 export const RecordMergerPageMainPage = () => {
@@ -32,12 +35,7 @@ export const RecordMergerPageMainPage = () => {
     Boolean(parsedFasta?.sequences?.length) &&
     Boolean(parsedReferenceFasta?.sequences?.length);
 
-  const isPipelineRunning =
-    pipelineStatus === PIPELINE_STATUS.ALIGNING ||
-    pipelineStatus === PIPELINE_STATUS.SORTING_INDEXING ||
-    pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS;
-
-  const isLoading = isPipelineRunning || loadingStatus === LOADING_STATUS.LOADING;
+  const isLoading = isPipelineRunning(pipelineStatus) || loadingStatus === LOADING_STATUS.LOADING;
 
   const spinnerLabel = useMemo(() => {
     if (loadingStatus === LOADING_STATUS.LOADING) {
@@ -50,7 +48,7 @@ export const RecordMergerPageMainPage = () => {
       return 'Sorting and indexing alignment (samtools)...';
     }
     if (pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS) {
-      return 'Calling consensus sequence (samtools consensus)...';
+      return 'Calling consensus sequence...';
     }
     return 'Processing...';
   }, [loadingStatus, pipelineStatus]);

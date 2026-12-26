@@ -7,6 +7,12 @@ export enum PIPELINE_STATUS {
   SUCCESS = 'SUCCESS',
 }
 
+export const isPipelineRunning = (status: PIPELINE_STATUS): boolean => (
+  status === PIPELINE_STATUS.ALIGNING ||
+  status === PIPELINE_STATUS.SORTING_INDEXING ||
+  status === PIPELINE_STATUS.CALLING_CONSENSUS
+);
+
 export type AlignmentResult = {
   baiBlobUrl: string;
   bamBlobUrl: string;
@@ -20,14 +26,11 @@ export type AlignmentResult = {
   selectedSubmissionIds: string[];
 };
 
-export type ConsensusMode = 'simple';
-
 export type ConsensusParams = {
   callAmbiguous: boolean;
   callFract: number;
   hetFract: number;
   minDepth: number;
-  mode: ConsensusMode;
   preset: Minimap2Preset;
   showDel: boolean;
   showIns: boolean;

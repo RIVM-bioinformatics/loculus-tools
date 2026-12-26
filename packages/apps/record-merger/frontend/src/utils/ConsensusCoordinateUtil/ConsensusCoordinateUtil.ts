@@ -3,6 +3,15 @@ import type {
   ConsensusSamAlignment,
   GenomeLocus,
 } from '../../models/pipeline.models';
+import {
+  forEachCigarOperation,
+  IUPAC_AMBIGUITY_DESCRIPTIONS,
+  parseSamAlignments,
+  SAM_SECONDARY_FLAG,
+  SAM_UNMAPPED_FLAG,
+} from '../SamAlignmentUtil';
+
+export { IUPAC_AMBIGUITY_DESCRIPTIONS };
 
 export type BaseCounts = {
   a: number;
@@ -23,23 +32,6 @@ export type ConsensusLocusSlice = {
   isFullGenome: boolean;
   start: number;
 };
-
-export const IUPAC_AMBIGUITY_DESCRIPTIONS: Record<string, string> = {
-  B: 'C / G / T',
-  D: 'A / G / T',
-  H: 'A / C / T',
-  K: 'G / T',
-  M: 'A / C',
-  R: 'A / G',
-  S: 'G / C',
-  V: 'A / C / G',
-  W: 'A / T',
-  Y: 'C / T',
-};
-
-const CIGAR_OP_PATTERN = /(\d+)([MIDNSHP=X])/g;
-const SAM_UNMAPPED_FLAG = 0x4;
-const SAM_SECONDARY_FLAG = 0x100;
 
 export const computeBaseCounts = (sequence: string): BaseCounts => {
   const counts: BaseCounts = { a: 0, c: 0, g: 0, iupac: 0, n: 0, other: 0, t: 0 };
@@ -67,49 +59,14 @@ export const computeBaseCounts = (sequence: string): BaseCounts => {
  * Extracts primary and supplementary reference-anchored alignments from SAM text
  * so genomic reference windows can be mapped onto the called consensus sequence.
  */
-export const parseConsensusSamAlignments = (samText: string): ConsensusSamAlignment[] => {
-  const alignments: ConsensusSamAlignment[] = [];
-
-  for (const rawLine of samText.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('@')) {
-      continue;
-    }
-
-    const fields = line.split('\t');
-    if (fields.length < 10) {
-      continue;
-    }
-
-    const flag = Number.parseInt(fields[1], 10);
-    const refStart = Number.parseInt(fields[3], 10);
-    const cigar = fields[5];
-    const seq = fields[9];
-
-    if (
-      Number.isNaN(flag) ||
-      Number.isNaN(refStart) ||
-      refStart < 1 ||
-      (flag & SAM_UNMAPPED_FLAG) !== 0 ||
-      (flag & SAM_SECONDARY_FLAG) !== 0 ||
-      !cigar ||
-      cigar === '*' ||
-      !seq ||
-      seq === '*'
-    ) {
-      continue;
-    }
-
-    alignments.push({
-      cigar,
-      flag,
-      refStart,
-      seq,
-    });
-  }
-
-  return alignments.sort((a, b) => a.refStart - b.refStart);
-};
+export const parseConsensusSamAlignments = (samText: string): ConsensusSamAlignment[] => (
+  parseSamAlignments(samText, {
+    excludeFlags: SAM_UNMAPPED_FLAG | SAM_SECONDARY_FLAG,
+    minFields: 10,
+  })
+    .map(({ cigar, flag, refStart, seq }) => ({ cigar, flag, refStart, seq }))
+    .sort((a, b) => a.refStart - b.refStart)
+);
 
 /**
  * Maps a 1-based inclusive IGV reference locus onto the corresponding slice of
@@ -165,13 +122,7 @@ export const extractConsensusForLocus = (
     let refPos = alignment.refStart;
     let queryPos = 0;
 
-    CIGAR_OP_PATTERN.lastIndex = 0;
-    let match = CIGAR_OP_PATTERN.exec(alignment.cigar);
-
-    while (match !== null) {
-      const opLen = Number.parseInt(match[1], 10);
-      const op = match[2];
-
+    forEachCigarOperation(alignment.cigar, ({ length: opLen, op }) => {
       if (op === 'M' || op === '=' || op === 'X') {
         const opRefEnd = refPos + opLen - 1;
         if (opRefEnd >= effectiveStart && refPos <= end) {
@@ -206,9 +157,7 @@ export const extractConsensusForLocus = (
       } else if (op === 'S') {
         queryPos += opLen;
       }
-
-      match = CIGAR_OP_PATTERN.exec(alignment.cigar);
-    }
+    });
   }
 
   return {

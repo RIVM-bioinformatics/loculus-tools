@@ -1,54 +1,18 @@
 import type { ConsensusParams } from '../../models/pipeline.models';
-
-const BASE_SYMBOLS = ['A', 'C', 'G', 'T'] as const;
-const CIGAR_PATTERN = /(\d+)([MIDNSHP=X])/g;
-const UNMAPPED_FLAG = 0x4;
-const SECONDARY_FLAG = 0x100;
-const QC_FAIL_FLAG = 0x200;
-const DUPLICATE_FLAG = 0x400;
-
-const IUPAC_BASES: Record<string, Set<string>> = {
-  A: new Set(['A']),
-  B: new Set(['C', 'G', 'T']),
-  C: new Set(['C']),
-  D: new Set(['A', 'G', 'T']),
-  G: new Set(['G']),
-  H: new Set(['A', 'C', 'T']),
-  K: new Set(['G', 'T']),
-  M: new Set(['A', 'C']),
-  R: new Set(['A', 'G']),
-  S: new Set(['C', 'G']),
-  T: new Set(['T']),
-  U: new Set(['T']),
-  V: new Set(['A', 'C', 'G']),
-  W: new Set(['A', 'T']),
-  Y: new Set(['C', 'T']),
-};
-
-const IUPAC_SYMBOLS = [
-  ['A', 'A'],
-  ['C', 'C'],
-  ['AC', 'M'],
-  ['G', 'G'],
-  ['AG', 'R'],
-  ['CG', 'S'],
-  ['ACG', 'V'],
-  ['T', 'T'],
-  ['AT', 'W'],
-  ['CT', 'Y'],
-  ['ACT', 'H'],
-  ['GT', 'K'],
-  ['AGT', 'D'],
-  ['CGT', 'B'],
-  ['ACGT', 'N'],
-] as const;
+import {
+  BASE_SYMBOLS,
+  callIupacSymbol,
+  forEachCigarOperation,
+  getIupacBaseSet,
+  parseSamAlignments,
+  SAM_DUPLICATE_FLAG,
+  SAM_QC_FAIL_FLAG,
+  SAM_SECONDARY_FLAG,
+  SAM_UNMAPPED_FLAG,
+} from '../SamAlignmentUtil';
 
 type InsertionObservation = Map<string, string>;
 type Observation = Map<string, Set<string>>;
-
-const getBaseSet = (base: string): null | Set<string> => {
-  return IUPAC_BASES[base.toUpperCase()] ?? null;
-};
 
 const addObservation = (
   observations: Observation[],
@@ -61,11 +25,6 @@ const addObservation = (
   recordBases.add(base.toUpperCase());
   normalizedPosition.set(recordId, recordBases);
   observations[position] = normalizedPosition;
-};
-
-const callIupac = (bases: Set<string>): string => {
-  const joined = BASE_SYMBOLS.filter((base) => bases.has(base)).join('');
-  return IUPAC_SYMBOLS.find(([key]) => key === joined)?.[1] ?? 'N';
 };
 
 const getSelectedBaseSupport = (
@@ -88,7 +47,7 @@ const getSelectedBaseSupport = (
       if (symbol === '-') {
         continue;
       }
-      const expanded = getBaseSet(symbol);
+      const expanded = getIupacBaseSet(symbol);
       if (!expanded) {
         continue;
       }
@@ -164,7 +123,7 @@ const callReferenceBase = (
       if (symbol === '-') {
         return false;
       }
-      const expanded = getBaseSet(symbol);
+      const expanded = getIupacBaseSet(symbol);
       return Boolean(expanded && Array.from(expanded).some((base) => bases.has(base)));
     });
     if (supportsSelectedBase) {
@@ -179,12 +138,11 @@ const callReferenceBase = (
   const deletionCount = Array.from(observations.values())
     .filter((symbols) => symbols.has('-'))
     .length;
-  const baseSupportCount = supportedRecords;
-  if (deletionCount > baseSupportCount) {
+  if (deletionCount > supportedRecords) {
     return params.showDel ? '*' : '';
   }
 
-  return callIupac(bases);
+  return callIupacSymbol(bases);
 };
 
 const callInsertion = (
@@ -246,41 +204,16 @@ export const callReferenceFreeConsensus = (options: {
     (): InsertionObservation => new Map<string, string>(),
   );
 
-  for (const rawLine of samText.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('@')) {
-      continue;
-    }
-    const fields = line.split('\t');
-    if (fields.length < 11) {
-      continue;
-    }
+  const alignments = parseSamAlignments(samText, {
+    excludeFlags: SAM_UNMAPPED_FLAG | SAM_SECONDARY_FLAG | SAM_QC_FAIL_FLAG | SAM_DUPLICATE_FLAG,
+    minFields: 11,
+  });
 
-    const recordId = fields[0];
-    const flag = Number.parseInt(fields[1], 10);
-    const referenceStart = Number.parseInt(fields[3], 10);
-    const cigar = fields[5];
-    const sequence = fields[9];
-    if (
-      Number.isNaN(flag) ||
-      Number.isNaN(referenceStart) ||
-      !cigar ||
-      cigar === '*' ||
-      !sequence ||
-      sequence === '*' ||
-      (flag & (UNMAPPED_FLAG | SECONDARY_FLAG | QC_FAIL_FLAG | DUPLICATE_FLAG)) !== 0
-    ) {
-      continue;
-    }
-
-    let referencePosition = referenceStart - 1;
+  for (const { cigar, recordId, refStart, seq: sequence } of alignments) {
+    let referencePosition = refStart - 1;
     let queryPosition = 0;
-    CIGAR_PATTERN.lastIndex = 0;
-    let match = CIGAR_PATTERN.exec(cigar);
-    while (match) {
-      const operationLength = Number.parseInt(match[1], 10);
-      const operation = match[2];
 
+    forEachCigarOperation(cigar, ({ length: operationLength, op: operation }) => {
       if (operation === 'M' || operation === '=' || operation === 'X') {
         for (let offset = 0; offset < operationLength; offset += 1) {
           const target = referencePosition + offset;
@@ -308,9 +241,7 @@ export const callReferenceFreeConsensus = (options: {
       } else if (operation === 'S') {
         queryPosition += operationLength;
       }
-
-      match = CIGAR_PATTERN.exec(cigar);
-    }
+    });
   }
 
   let consensus = '';

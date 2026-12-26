@@ -27,7 +27,10 @@ import type {
   AlignmentResult,
   GenomeLocus,
 } from '../../../models/pipeline.models';
-import { PIPELINE_STATUS } from '../../../models/pipeline.models';
+import {
+  isPipelineRunning,
+  PIPELINE_STATUS,
+} from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 import { ConsensusSequenceView } from '../ConsensusSequenceView';
 import { IgvAlignmentView } from '../IgvAlignmentView';
@@ -60,10 +63,7 @@ export const AlignmentInspectView = ({ alignmentResult }: AlignmentInspectViewPr
     });
   }, [alignmentResult.referenceId, alignmentResult.referenceLength]);
 
-  const isRunning =
-    pipelineStatus === PIPELINE_STATUS.ALIGNING ||
-    pipelineStatus === PIPELINE_STATUS.SORTING_INDEXING ||
-    pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS;
+  const isRunning = isPipelineRunning(pipelineStatus);
 
   const onBrowserReady = useCallback((browser: Browser | null) => {
     igvBrowserRef.current = browser;

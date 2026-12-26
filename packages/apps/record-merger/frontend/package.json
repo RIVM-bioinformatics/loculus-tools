@@ -186,6 +186,10 @@
     "./utils/ReferenceFreeConsensusUtil": {
       "types": "./src/utils/ReferenceFreeConsensusUtil/index.ts",
       "import": "./src/utils/ReferenceFreeConsensusUtil/index.ts"
+    },
+    "./utils/SamAlignmentUtil": {
+      "types": "./src/utils/SamAlignmentUtil/index.ts",
+      "import": "./src/utils/SamAlignmentUtil/index.ts"
     }
   },
   "publishConfig": {
@@ -289,6 +293,10 @@
       "./utils/ReferenceFreeConsensusUtil": {
         "types": "./dist/utils/ReferenceFreeConsensusUtil/index.d.ts",
         "import": "./dist/utils/ReferenceFreeConsensusUtil/index.js"
+      },
+      "./utils/SamAlignmentUtil": {
+        "types": "./dist/utils/SamAlignmentUtil/index.d.ts",
+        "import": "./dist/utils/SamAlignmentUtil/index.js"
       }
     }
   }

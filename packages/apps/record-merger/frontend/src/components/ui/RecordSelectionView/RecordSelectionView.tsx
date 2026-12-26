@@ -31,7 +31,7 @@ import { useStore } from 'zustand';
 import { SearchBar } from '@rivm-loculus-tools/common-frontend/components/ui/SearchBar';
 import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaDataUtil';
 
-import { PIPELINE_STATUS } from '../../../models/pipeline.models';
+import { isPipelineRunning } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 
 import { RecordSelectionTableRow } from './RecordSelectionTableRow';
@@ -123,10 +123,7 @@ export const RecordSelectionView = () => {
   const isAllFilteredSelected = filteredSequences.length > 0 && filteredSelectedCount === filteredSequences.length;
   const isIndeterminate = filteredSelectedCount > 0 && filteredSelectedCount < filteredSequences.length;
 
-  const isPipelineRunning =
-    pipelineStatus === PIPELINE_STATUS.ALIGNING ||
-    pipelineStatus === PIPELINE_STATUS.SORTING_INDEXING ||
-    pipelineStatus === PIPELINE_STATUS.CALLING_CONSENSUS;
+  const isRunning = isPipelineRunning(pipelineStatus);
 
   const onSearchQueryChange = useCallback((query: string) => {
     setSearchQuery(query);
@@ -225,7 +222,7 @@ export const RecordSelectionView = () => {
         </Box>
         <Box sx={{ alignItems: 'center', display: 'flex', flexShrink: 0, flexWrap: 'wrap', gap: 1 }}>
           <Button
-            disabled={filteredSequences.length === 0 || isPipelineRunning}
+            disabled={filteredSequences.length === 0 || isRunning}
             onClick={onClickSelectAllFiltered}
             size={'small'}
             startIcon={<SelectAllIcon />}
@@ -234,7 +231,7 @@ export const RecordSelectionView = () => {
             {'Select All Filtered'}
           </Button>
           <Button
-            disabled={selectedSequenceIds.length === 0 || isPipelineRunning}
+            disabled={selectedSequenceIds.length === 0 || isRunning}
             onClick={onClickClearSelection}
             size={'small'}
             startIcon={<ClearAllIcon />}
@@ -244,9 +241,9 @@ export const RecordSelectionView = () => {
           </Button>
           <Button
             color={'primary'}
-            disabled={selectedSequenceIds.length === 0 || !referenceSequence || isPipelineRunning}
+            disabled={selectedSequenceIds.length === 0 || !referenceSequence || isRunning}
             onClick={onClickRunAlignment}
-            startIcon={isPipelineRunning ? (
+            startIcon={isRunning ? (
               <CircularProgress
                 color={'inherit'}
                 size={18}

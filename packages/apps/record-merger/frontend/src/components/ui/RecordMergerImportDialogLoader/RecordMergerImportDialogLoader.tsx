@@ -11,7 +11,7 @@ import { LoculusService } from '@rivm-loculus-tools/common-frontend/classes/serv
 import { UrlService } from '@rivm-loculus-tools/common-frontend/classes/services/UrlService';
 import { LOADING_STATUS } from '@rivm-loculus-tools/common-frontend/models/fasta.models';
 import { ErrorUtil } from '@rivm-loculus-tools/common-frontend/utils/ErrorUtil';
-import { UrlUtil } from '@rivm-loculus-tools/common-frontend/utils/UrlUtil';
+import { ResourceFetchUtil } from '@rivm-loculus-tools/common-frontend/utils/ResourceFetchUtil';
 
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 import type { RecordMergerImportDialogRefMethods } from '../RecordMergerImportDialog';
@@ -22,14 +22,7 @@ export type RecordMergerImportDialogLoaderProps = {
 };
 
 const fetchRequiredResourceText = async (url: string, label: string): Promise<string> => {
-  if (!UrlUtil.isValidResourceUrl(url)) {
-    throw new Error(`Invalid ${label} URL.`);
-  }
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${label} fetch failed (${response.status})`);
-  }
-  const text = await response.text();
+  const text = await ResourceFetchUtil.fetchText(url, label);
   if (!text.trim()) {
     throw new Error(`The ${label} URL returned no sequence data.`);
   }
@@ -80,11 +73,7 @@ export const RecordMergerImportDialogLoader = ({ extraActions }: RecordMergerImp
         return undefined;
       }
       try {
-        if (!UrlUtil.isValidResourceUrl(inputMetadataUrl)) {
-          throw new Error('Invalid input-metadata URL.');
-        }
-        const metaRes = await fetch(inputMetadataUrl);
-        return metaRes.ok ? await metaRes.text() : undefined;
+        return await ResourceFetchUtil.fetchText(inputMetadataUrl, 'input-metadata');
       } catch (metaErr) {
         console.warn('[RecordMergerImportDialogLoader] Failed to auto-fetch metadata:', metaErr);
         return undefined;

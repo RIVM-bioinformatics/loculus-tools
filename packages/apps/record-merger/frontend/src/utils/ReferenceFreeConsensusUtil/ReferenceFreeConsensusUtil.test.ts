@@ -13,7 +13,6 @@ const params: ConsensusParams = {
   callFract: 0.5,
   hetFract: 0.5,
   minDepth: 1,
-  mode: 'simple',
   preset: 'map-ont',
   showDel: false,
   showIns: true,

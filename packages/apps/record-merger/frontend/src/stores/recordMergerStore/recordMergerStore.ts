@@ -105,7 +105,6 @@ const createDefaultConsensusParams = (): ConsensusParams => ({
   callFract: 0.5,
   hetFract: 0.5,
   minDepth: 1,
-  mode: 'simple',
   preset: 'map-ont',
   showDel: false,
   showIns: true,
@@ -337,8 +336,8 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
           pipelineStatus: PIPELINE_STATUS.SUCCESS,
         });
       } catch (err: unknown) {
-        console.error('[recordMergerStore] Error during Biowasm consensus calling:', err);
-        const message = err instanceof Error ? err.message : 'Failed to execute samtools consensus.';
+        console.error('[recordMergerStore] Error during consensus calling:', err);
+        const message = err instanceof Error ? err.message : 'Failed to call consensus sequence.';
         set({
           activeStep: 'INSPECT_ALIGNMENT',
           consensusResult: null,
@@ -383,8 +382,8 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         revokeConsensusUrls(previousConsensus);
         return result;
       } catch (err: unknown) {
-        console.error('[recordMergerStore] Error during Biowasm consensus calling:', err);
-        const message = err instanceof Error ? err.message : 'Failed to execute samtools consensus.';
+        console.error('[recordMergerStore] Error during consensus calling:', err);
+        const message = err instanceof Error ? err.message : 'Failed to call consensus sequence.';
         set({
           activeStep: 'INSPECT_ALIGNMENT',
           pipelineError: message,

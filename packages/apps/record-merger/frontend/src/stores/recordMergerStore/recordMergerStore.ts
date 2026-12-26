@@ -21,7 +21,10 @@ import type {
   ConsensusResult,
   RecordMergerStep,
 } from '../../models/pipeline.models';
-import { PIPELINE_STATUS } from '../../models/pipeline.models';
+import {
+  isPipelineRunning,
+  PIPELINE_STATUS,
+} from '../../models/pipeline.models';
 import {
   buildInitialMergedMetadataValues,
   buildMergedMetadataFromSourceRecord,
@@ -153,6 +156,8 @@ const buildSourceIdsByColumn = (
 export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
   const initialState = createRecordMergerStoreInitialState();
   const fastaDataStoreActions = createFastaDataStoreActions({ get, set });
+  let activeAioliService: null | RecordMergerAioliService = null;
+  let pipelineRunId = 0;
 
   return {
     ...initialState,
@@ -235,6 +240,8 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       });
     },
     resetPipeline: () => {
+      pipelineRunId += 1;
+      void activeAioliService?.dispose();
       revokeAlignmentUrls(get().alignmentResult);
       revokeConsensusUrls(get().consensusResult);
       set({
@@ -254,8 +261,13 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         parsedFasta,
         parsedReferenceFasta,
         pipelineParams,
+        pipelineStatus,
         selectedSequenceIds,
       } = get();
+
+      if (isPipelineRunning(pipelineStatus)) {
+        return null;
+      }
 
       const referenceSequence = parsedReferenceFasta?.sequences?.[0];
       if (!referenceSequence) {
@@ -272,6 +284,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         return null;
       }
 
+      const runId = ++pipelineRunId;
       revokeAlignmentUrls(previousAlignment);
       revokeConsensusUrls(previousConsensus);
       set({
@@ -282,6 +295,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       });
 
       const service = container.resolve(RecordMergerAioliService);
+      activeAioliService = service;
       let alignmentResult: AlignmentResult;
 
       try {
@@ -291,19 +305,31 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
           get().matchKeyField,
         );
         alignmentResult = await service.runAlignment({
-          onStageChange: (stage) => set({ pipelineStatus: stage }),
+          onStageChange: (stage) => {
+            if (runId === pipelineRunId) {
+              set({ pipelineStatus: stage });
+            }
+          },
           preset: pipelineParams.preset,
           referenceSequence,
           selectedSequences,
           selectedSubmissionIds,
         });
       } catch (err: unknown) {
+        if (runId !== pipelineRunId) {
+          return null;
+        }
         console.error('[recordMergerStore] Error during Biowasm alignment execution:', err);
         const message = err instanceof Error ? err.message : 'Failed to execute sequence alignment.';
         set({
           pipelineError: message,
           pipelineStatus: PIPELINE_STATUS.ERROR,
         });
+        return null;
+      }
+
+      if (runId !== pipelineRunId) {
+        revokeAlignmentUrls(alignmentResult);
         return null;
       }
 
@@ -325,9 +351,18 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       try {
         const consensusResult = await service.runConsensus({
           alignmentResult,
-          onStageChange: (stage) => set({ pipelineStatus: stage }),
+          onStageChange: (stage) => {
+            if (runId === pipelineRunId) {
+              set({ pipelineStatus: stage });
+            }
+          },
           params: get().pipelineParams,
         });
+
+        if (runId !== pipelineRunId) {
+          revokeConsensusUrls(consensusResult);
+          return null;
+        }
 
         set({
           activeStep: 'INSPECT_ALIGNMENT',
@@ -336,6 +371,9 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
           pipelineStatus: PIPELINE_STATUS.SUCCESS,
         });
       } catch (err: unknown) {
+        if (runId !== pipelineRunId) {
+          return null;
+        }
         console.error('[recordMergerStore] Error during consensus calling:', err);
         const message = err instanceof Error ? err.message : 'Failed to call consensus sequence.';
         set({
@@ -353,13 +391,18 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         alignmentResult,
         consensusResult: previousConsensus,
         pipelineParams,
+        pipelineStatus,
       } = get();
+      if (isPipelineRunning(pipelineStatus)) {
+        return null;
+      }
       if (!alignmentResult) {
         const message = 'Please run sequence alignment before calling consensus.';
         set({ pipelineError: message, pipelineStatus: PIPELINE_STATUS.ERROR });
         return null;
       }
 
+      const runId = ++pipelineRunId;
       set({
         pipelineError: null,
         pipelineStatus: PIPELINE_STATUS.CALLING_CONSENSUS,
@@ -367,11 +410,21 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
 
       try {
         const service = container.resolve(RecordMergerAioliService);
+        activeAioliService = service;
         const result = await service.runConsensus({
           alignmentResult,
-          onStageChange: (stage) => set({ pipelineStatus: stage }),
+          onStageChange: (stage) => {
+            if (runId === pipelineRunId) {
+              set({ pipelineStatus: stage });
+            }
+          },
           params: pipelineParams,
         });
+
+        if (runId !== pipelineRunId) {
+          revokeConsensusUrls(result);
+          return null;
+        }
 
         set({
           activeStep: 'INSPECT_ALIGNMENT',
@@ -382,6 +435,9 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         revokeConsensusUrls(previousConsensus);
         return result;
       } catch (err: unknown) {
+        if (runId !== pipelineRunId) {
+          return null;
+        }
         console.error('[recordMergerStore] Error during consensus calling:', err);
         const message = err instanceof Error ? err.message : 'Failed to call consensus sequence.';
         set({

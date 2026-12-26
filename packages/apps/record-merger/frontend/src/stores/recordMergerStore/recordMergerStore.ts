@@ -25,11 +25,12 @@ import { PIPELINE_STATUS } from '../../models/pipeline.models';
 import {
   buildInitialMergedMetadataValues,
   buildMergedMetadataFromSourceRecord,
-  computeDifferingMetadataColumns,
   computeSourceOptionsByColumn,
-  countUnresolvedDifferingFields,
+  evaluateMetadataMergeState,
   getDefaultCombinedRecordId,
+  getDerivedFieldPolicy,
   getMetadataColumns,
+  resolveSourceIdsForColumn,
   resolveSourceSubmissionIds,
 } from '../../utils/MetadataMergeUtil';
 
@@ -135,6 +136,21 @@ const areSameIdLists = (a: string[] | undefined, b: string[]): boolean => {
   return a.every((id, index) => id === b[index]);
 };
 
+const buildSourceIdsByColumn = (
+  columns: string[],
+  selectedIds: string[],
+  parsedMetadata: MetadataParseResult | null,
+  matchKeyField: null | string,
+): Record<string, string[]> => {
+  const sourceIdsByColumn: Record<string, string[]> = {};
+  for (const col of columns) {
+    if (getDerivedFieldPolicy(col)?.strategy === 'mergedSourceIds') {
+      sourceIdsByColumn[col] = resolveSourceIdsForColumn(selectedIds, parsedMetadata, matchKeyField, col);
+    }
+  }
+  return sourceIdsByColumn;
+};
+
 export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
   const initialState = createRecordMergerStoreInitialState();
   const fastaDataStoreActions = createFastaDataStoreActions({ get, set });
@@ -160,6 +176,12 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         parsedMetadata,
         matchKeyField,
       );
+      const sourceIdsByColumn = buildSourceIdsByColumn(
+        columns,
+        sourceRecordIds,
+        parsedMetadata,
+        matchKeyField,
+      );
       const fallbackRecordId = combinedRecordId || getDefaultCombinedRecordId(sourceSubmissionIds);
       set({
         combinedRecordId: fallbackRecordId,
@@ -169,6 +191,7 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
           mergedMetadataValues,
           sourceSubmissionIds,
           sourceOptions,
+          sourceIdsByColumn,
         ),
       });
     },
@@ -201,9 +224,15 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
       const submissionIds = resolveSourceSubmissionIds(ids, parsedMetadata, matchKeyField);
       const defaultRecordId = getDefaultCombinedRecordId(submissionIds);
       const sourceOptions = computeSourceOptionsByColumn(columns, ids, parsedMetadata, matchKeyField);
+      const sourceIdsByColumn = buildSourceIdsByColumn(columns, ids, parsedMetadata, matchKeyField);
       set({
         combinedRecordId: defaultRecordId,
-        mergedMetadataValues: buildInitialMergedMetadataValues(columns, sourceOptions, submissionIds),
+        mergedMetadataValues: buildInitialMergedMetadataValues(
+          columns,
+          sourceOptions,
+          submissionIds,
+          sourceIdsByColumn,
+        ),
       });
     },
     resetPipeline: () => {
@@ -376,15 +405,13 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         if (!consensusResult) {
           return;
         }
-        const columns = getMetadataColumns(parsedMetadata);
-        const sourceOptions = computeSourceOptionsByColumn(
-          columns,
-          consensusResult.selectedIds,
-          parsedMetadata,
+        const { unresolvedCount } = evaluateMetadataMergeState({
           matchKeyField,
-        );
-        const differingColumns = computeDifferingMetadataColumns(columns, sourceOptions);
-        if (countUnresolvedDifferingFields(differingColumns, mergedMetadataValues) > 0) {
+          mergedValues: mergedMetadataValues,
+          parsedMetadata,
+          selectedIds: consensusResult.selectedIds,
+        });
+        if (unresolvedCount > 0) {
           return;
         }
       }
@@ -417,6 +444,11 @@ export const recordMergerStore = createStore<RecordMergerStore>((set, get) => {
         parsedReference = FastaUtil.parseFasta(referenceFasta);
         if (parsedReference.error || parsedReference.sequences.length === 0) {
           throw new Error(parsedReference.error ?? 'Reference FASTA contains no valid sequences.');
+        }
+        if (parsedReference.sequences.length !== 1) {
+          throw new Error(
+            `The record merger currently supports a single reference sequence, but the reference FASTA contains ${parsedReference.sequences.length}.`,
+          );
         }
       } catch (err: unknown) {
         get().resetDataset();

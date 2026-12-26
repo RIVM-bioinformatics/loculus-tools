@@ -1,8 +1,10 @@
 import 'reflect-metadata';
 import {
+  afterEach,
   describe,
   expect,
   it,
+  vi,
 } from 'vitest';
 
 import { MetaDataUtil } from '../../../utils/MetaDataUtil';
@@ -122,9 +124,57 @@ describe('Loculus submission preparation', () => {
       .toBe('>measles-reference\nACGTN\n');
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('rejects empty Loculus reference genome responses', () => {
     expect(() => LoculusService.parseReferenceGenomeResponse({
       nucleotideSequences: [],
     })).toThrow('contains no nucleotide sequences');
+  });
+
+  it('fetches multi-segment reference genomes as FASTA without app-specific single-sequence limits', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      nucleotideSequences: [
+        { name: 'seg-1', sequence: 'ACGT' },
+        { name: 'seg-2', sequence: 'TGCA' },
+      ],
+    }), { status: 200 }));
+
+    const service = new LoculusService();
+    const fasta = await service.fetchReferenceGenomeFasta({
+      apiUrl: 'https://api.example/',
+      sourceOrganism: 'influenza',
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example/influenza/sample/referenceGenome?downloadAsFile=false',
+      expect.objectContaining({
+        headers: { accept: 'application/json' },
+      }),
+    );
+    expect(fasta).toBe('>seg-1\nACGT\n>seg-2\nTGCA\n');
+  });
+
+  it('validates return URL, organism, and auth token in submitCombinedSequence', async () => {
+    const service = new LoculusService();
+    const abortController = new AbortController();
+
+    await expect(service.submitCombinedSequence({
+      abortController,
+      fasta: '>merged\nACGT\n',
+      metadataTsv: 'submissionId\nmerged\n',
+      organism: 'measles-curated',
+      returnUrl: 'javascript:alert(1)',
+    })).rejects.toThrow('The Loculus return URL or organism is invalid.');
+
+    await expect(service.submitCombinedSequence({
+      abortController,
+      fasta: '>merged\nACGT\n',
+      metadataTsv: 'submissionId\nmerged\n',
+      organism: 'measles-curated',
+      returnUrl: 'https://backend.example/',
+    })).rejects.toThrow('You must be authenticated to submit data to Loculus.');
   });
 });

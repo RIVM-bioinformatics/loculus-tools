@@ -45,6 +45,7 @@ import {
   computeSourceOptionsByColumn,
   getMetadataColumns,
   isReadOnlyMetadataColumn,
+  sanitizeTsvCell,
 } from '../../../utils/MetadataMergeUtil';
 
 import { CombinedMetadataField } from './CombinedMetadataField';
@@ -54,8 +55,6 @@ export type UploadCombinedRecordViewProps = {
 };
 
 const EMPTY_URL_PARAMS: UrlParams = {};
-
-const sanitizeTsvCell = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').trim();
 
 export const UploadCombinedRecordView = ({ consensusResult }: UploadCombinedRecordViewProps) => {
   const loculusService = useMemo(() => container.resolve(LoculusService), []);

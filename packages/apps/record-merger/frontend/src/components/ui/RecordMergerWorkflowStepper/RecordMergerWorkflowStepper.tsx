@@ -13,12 +13,7 @@ import { useStore } from 'zustand';
 
 import type { RecordMergerStep } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
-import {
-  computeDifferingMetadataColumns,
-  computeSourceOptionsByColumn,
-  countUnresolvedDifferingFields,
-  getMetadataColumns,
-} from '../../../utils/MetadataMergeUtil';
+import { evaluateMetadataMergeState } from '../../../utils/MetadataMergeUtil';
 
 type StepItem = {
   completed: boolean;
@@ -40,15 +35,12 @@ export const RecordMergerWorkflowStepper = () => {
     if (!consensusResult) {
       return 0;
     }
-    const columns = getMetadataColumns(parsedMetadata);
-    const sourceOptions = computeSourceOptionsByColumn(
-      columns,
-      consensusResult.selectedIds,
-      parsedMetadata,
+    return evaluateMetadataMergeState({
       matchKeyField,
-    );
-    const differingColumns = computeDifferingMetadataColumns(columns, sourceOptions);
-    return countUnresolvedDifferingFields(differingColumns, mergedMetadataValues);
+      mergedValues: mergedMetadataValues,
+      parsedMetadata,
+      selectedIds: consensusResult.selectedIds,
+    }).unresolvedCount;
   }, [consensusResult, matchKeyField, mergedMetadataValues, parsedMetadata]);
 
   const steps: StepItem[] = useMemo(() => [

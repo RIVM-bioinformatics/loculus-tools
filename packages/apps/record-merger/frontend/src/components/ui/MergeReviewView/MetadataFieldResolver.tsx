@@ -40,14 +40,13 @@ export const MetadataFieldResolver = ({
   let statusLabel = sourceOptions.length === 0 ? 'Empty in sources' : 'Shared';
   if (needsResolution) {
     statusColor = 'warning';
-    statusLabel = 'Needs resolution';
+    statusLabel = isReadOnly ? 'Conflict (derived)' : 'Needs resolution';
+  } else if (isReadOnly) {
+    statusColor = 'default';
+    statusLabel = 'Derived';
   } else if (isDiffering) {
     statusColor = 'success';
     statusLabel = 'Resolved';
-  }
-  if (isReadOnly) {
-    statusColor = 'default';
-    statusLabel = 'Derived';
   }
   let placeholder = 'Enter value...';
   if (isReadOnly) {

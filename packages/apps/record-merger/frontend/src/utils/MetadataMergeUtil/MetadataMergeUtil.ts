@@ -4,18 +4,7 @@ import { MetaDataUtil } from '@rivm-loculus-tools/common-frontend/utils/MetaData
 // eslint-disable-next-line import-x/extensions
 import metadataFieldPolicy from '../../config/metadata-field-policy.json';
 
-export type MergedSubmissionPayload = {
-  fasta: string;
-  metadataTsv: string;
-  submissionId: string;
-};
-
-export type SourceFieldOption = {
-  recordIds: string[];
-  value: string;
-};
-
-type DerivedFieldPolicy = {
+export type DerivedFieldPolicy = {
   addIfMissing?: boolean;
   pattern?: string;
   readOnly?: boolean;
@@ -25,12 +14,32 @@ type DerivedFieldPolicy = {
   strategy: 'mergedSourceIds' | 'sharedSourceValue';
 };
 
-type MetadataFieldPolicy = {
+export type MergedSubmissionPayload = {
+  fasta: string;
+  metadataTsv: string;
+  submissionId: string;
+};
+
+export type MetadataFieldPolicy = {
   derived: Record<string, DerivedFieldPolicy>;
   drop: {
     columns: string[];
     patterns: string[];
   };
+};
+
+export type MetadataMergeResolutionSummary = {
+  columns: string[];
+  differingColumns: string[];
+  sourceOptionsByColumn: Record<string, SourceFieldOption[]>;
+  unresolvedColumns: string[];
+  unresolvedCount: number;
+  unresolvedReadOnlyColumns: string[];
+};
+
+export type SourceFieldOption = {
+  recordIds: string[];
+  value: string;
 };
 
 export const DEFAULT_METADATA_COLUMNS = [
@@ -112,39 +121,57 @@ export const getMetadataRecordValue = (
   return matchingEntry?.[1]?.trim() ?? '';
 };
 
+export const sanitizeTsvCell = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').trim();
+
+export const resolveSourceIdsForColumn = (
+  selectedIds: string[],
+  parsedMetadata: MetadataParseResult | null,
+  matchKeyField: null | string,
+  column: string,
+): string[] => {
+  const sourceIdField = getDerivedFieldPolicy(column)?.sourceIdField ?? 'submissionId';
+  return selectedIds.map((id) => {
+    const record = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
+    return getMetadataRecordValue(record, sourceIdField) || id;
+  });
+};
+
 export const resolveSourceSubmissionIds = (
   selectedIds: string[],
   parsedMetadata: MetadataParseResult | null,
   matchKeyField: null | string,
-): string[] => selectedIds.map((id) => {
-  const record = MetaDataUtil.getRecordForSample(parsedMetadata, id, matchKeyField);
-  const sourceIdField = getDerivedFieldPolicy('submissionId')?.sourceIdField ?? 'submissionId';
-  return getMetadataRecordValue(record, sourceIdField) || id;
-});
+): string[] => resolveSourceIdsForColumn(selectedIds, parsedMetadata, matchKeyField, 'submissionId');
 
 const sanitizeSubmissionIdPart = (sourceId: string): string => (
   sourceId.trim().replace(/[\s/\\|:]+/g, '_')
 );
 
-export const getDefaultCombinedRecordId = (sourceIds: string[]): string => {
-  const derivedPolicy = getDerivedFieldPolicy('submissionId');
+export const formatMergedSourceIds = (
+  sourceIds: string[],
+  derivedPolicy?: DerivedFieldPolicy,
+): string => {
   const separator = derivedPolicy?.sourceIdSeparator ?? '_';
   const joinedSourceIds = sourceIds.map(sanitizeSubmissionIdPart).filter(Boolean).join(separator);
   const pattern = derivedPolicy?.pattern ?? 'merged_{sourceIds}';
   return pattern.replace('{sourceIds}', joinedSourceIds || 'record');
 };
 
-const getDerivedMergedValue = (
+export const getDefaultCombinedRecordId = (sourceIds: string[]): string => (
+  formatMergedSourceIds(sourceIds, getDerivedFieldPolicy('submissionId'))
+);
+
+export const getDerivedMergedValue = (
   column: string,
   sourceIds: string[],
   sourceOptions: SourceFieldOption[] | undefined,
+  policyOverride?: DerivedFieldPolicy,
 ): string => {
-  const derivedPolicy = getDerivedFieldPolicy(column);
+  const derivedPolicy = policyOverride ?? getDerivedFieldPolicy(column);
   if (!derivedPolicy) {
     return '';
   }
   if (derivedPolicy.strategy === 'mergedSourceIds') {
-    return getDefaultCombinedRecordId(sourceIds);
+    return formatMergedSourceIds(sourceIds, derivedPolicy);
   }
   return sourceOptions?.length === 1 ? sourceOptions[0].value : '';
 };
@@ -185,7 +212,7 @@ export const computeDifferingMetadataColumns = (
   columns: string[],
   sourceOptionsByColumn: Record<string, SourceFieldOption[]>,
 ): string[] => columns.filter((col) => (
-  !isDerivedMetadataColumn(col) &&
+  getDerivedFieldPolicy(col)?.strategy !== 'mergedSourceIds' &&
   (sourceOptionsByColumn[col]?.length ?? 0) > 1
 ));
 
@@ -193,12 +220,17 @@ export const buildInitialMergedMetadataValues = (
   columns: string[],
   sourceOptionsByColumn: Record<string, SourceFieldOption[]>,
   sourceIds: string[],
+  sourceIdsByColumn?: Record<string, string[]>,
 ): Record<string, string> => {
   const initial: Record<string, string> = {};
 
   for (const col of columns) {
     if (isDerivedMetadataColumn(col)) {
-      initial[col] = getDerivedMergedValue(col, sourceIds, sourceOptionsByColumn[col]);
+      initial[col] = getDerivedMergedValue(
+        col,
+        sourceIdsByColumn?.[col] ?? sourceIds,
+        sourceOptionsByColumn[col],
+      );
     } else {
       const options = sourceOptionsByColumn[col] ?? [];
       initial[col] = options.length === 1 ? options[0].value : '';
@@ -214,12 +246,24 @@ export const buildMergedMetadataFromSourceRecord = (
   currentValues: Record<string, string>,
   sourceIds: string[],
   sourceOptionsByColumn: Record<string, SourceFieldOption[]>,
+  sourceIdsByColumn?: Record<string, string[]>,
 ): Record<string, string> => {
   const next: Record<string, string> = { ...currentValues };
 
   for (const col of columns) {
-    if (isDerivedMetadataColumn(col)) {
-      next[col] = getDerivedMergedValue(col, sourceIds, sourceOptionsByColumn[col]);
+    if (isReadOnlyMetadataColumn(col)) {
+      next[col] = getDerivedMergedValue(
+        col,
+        sourceIdsByColumn?.[col] ?? sourceIds,
+        sourceOptionsByColumn[col],
+      );
+    } else if (isDerivedMetadataColumn(col)) {
+      const existing = currentValues[col]?.trim();
+      next[col] = existing || getDerivedMergedValue(
+        col,
+        sourceIdsByColumn?.[col] ?? sourceIds,
+        sourceOptionsByColumn[col],
+      );
     } else {
       next[col] = getMetadataRecordValue(sourceRecord, col);
     }
@@ -232,6 +276,39 @@ export const countUnresolvedDifferingFields = (
   differingColumns: string[],
   mergedValues: Record<string, string>,
 ): number => differingColumns.filter((col) => !(mergedValues[col]?.trim())).length;
+
+export const evaluateMetadataMergeState = (options: {
+  matchKeyField: null | string;
+  mergedValues: Record<string, string>;
+  parsedMetadata: MetadataParseResult | null;
+  selectedIds: string[];
+}): MetadataMergeResolutionSummary => {
+  const {
+    matchKeyField,
+    mergedValues,
+    parsedMetadata,
+    selectedIds,
+  } = options;
+  const columns = getMetadataColumns(parsedMetadata);
+  const sourceOptionsByColumn = computeSourceOptionsByColumn(
+    columns,
+    selectedIds,
+    parsedMetadata,
+    matchKeyField,
+  );
+  const differingColumns = computeDifferingMetadataColumns(columns, sourceOptionsByColumn);
+  const unresolvedColumns = differingColumns.filter((col) => !(mergedValues[col]?.trim()));
+  const unresolvedReadOnlyColumns = unresolvedColumns.filter(isReadOnlyMetadataColumn);
+
+  return {
+    columns,
+    differingColumns,
+    sourceOptionsByColumn,
+    unresolvedColumns,
+    unresolvedCount: unresolvedColumns.length,
+    unresolvedReadOnlyColumns,
+  };
+};
 
 export const buildMergedSubmissionPayload = (options: {
   columns: string[];
@@ -250,7 +327,6 @@ export const buildMergedSubmissionPayload = (options: {
   const submissionIdColumn = columns.find(isIdMetadataColumn) ?? 'submissionId';
   outputValues[submissionIdColumn] = submissionId;
 
-  const sanitizeTsvCell = (value: string): string => value.replace(/[\t\r\n]+/g, ' ').trim();
   const metadataTsv = `${[
     columns.join('\t'),
     columns.map((column) => sanitizeTsvCell(outputValues[column] ?? '')).join('\t'),

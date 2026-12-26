@@ -12,8 +12,11 @@ import {
   computeDifferingMetadataColumns,
   computeSourceOptionsByColumn,
   countUnresolvedDifferingFields,
+  evaluateMetadataMergeState,
   getDefaultCombinedRecordId,
+  getDerivedMergedValue,
   getMetadataColumns,
+  isReadOnlyMetadataColumn,
   resolveSourceSubmissionIds,
 } from './MetadataMergeUtil';
 
@@ -154,5 +157,77 @@ describe('MetadataMergeUtil', () => {
     expect(payload.metadataTsv.split('\n')[0]).not.toContain('accessionVersion');
     expect(payload.metadataTsv.split('\n')[0]).not.toContain('genotype');
     expect(payload.metadataTsv.split('\n')[1].split('\t')[0]).toBe(payload.submissionId);
+  });
+
+  it('honors per-column mergedSourceIds policy settings instead of hardcoding submissionId formatting', () => {
+    const value = getDerivedMergedValue(
+      'sequencingBarcode',
+      ['bc 1', 'bc/2'],
+      undefined,
+      {
+        pattern: 'barcodes:{sourceIds}',
+        sourceIdSeparator: ';',
+        strategy: 'mergedSourceIds',
+      },
+    );
+
+    expect(value).toBe('barcodes:bc_1;bc_2');
+  });
+
+  it('surfaces conflicting read-only sharedSourceValue derived fields (groupId) as unresolved', () => {
+    const conflictingMetadata = MetaDataUtil.parseTsv([
+      'sampleId\tsubmissionId\tgroupId\tcountry',
+      'seq_1\tsub_1\t42\tNetherlands',
+      'seq_2\tsub_2\t99\tNetherlands',
+    ].join('\n'));
+    const columns = getMetadataColumns(conflictingMetadata);
+    const options = computeSourceOptionsByColumn(
+      columns,
+      ['seq_1', 'seq_2'],
+      conflictingMetadata,
+      'sampleId',
+    );
+    const sourceIds = resolveSourceSubmissionIds(['seq_1', 'seq_2'], conflictingMetadata, 'sampleId');
+    const initial = buildInitialMergedMetadataValues(columns, options, sourceIds);
+
+    const summary = evaluateMetadataMergeState({
+      matchKeyField: 'sampleId',
+      mergedValues: initial,
+      parsedMetadata: conflictingMetadata,
+      selectedIds: ['seq_1', 'seq_2'],
+    });
+
+    expect(initial.groupId).toBe('');
+    expect(summary.differingColumns).toContain('groupId');
+    expect(summary.differingColumns).not.toContain('submissionId');
+    expect(summary.unresolvedReadOnlyColumns).toEqual(['groupId']);
+    expect(summary.unresolvedCount).toBe(2); // groupId + sampleId
+  });
+
+  it('preserves user edits on editable derived columns when applying a source record', () => {
+    const metadata = createMockMetadata();
+    const columns = getMetadataColumns(metadata);
+    const sourceRecordIds = ['seq_1', 'seq_2'];
+    const sourceIds = resolveSourceSubmissionIds(sourceRecordIds, metadata, 'sampleId');
+    const options = computeSourceOptionsByColumn(columns, sourceRecordIds, metadata, 'sampleId');
+
+    expect(isReadOnlyMetadataColumn('submissionId')).toBe(true);
+    expect(isReadOnlyMetadataColumn('groupId')).toBe(true);
+    expect(isReadOnlyMetadataColumn('sequencingBarcode')).toBe(false);
+
+    const filled = buildMergedMetadataFromSourceRecord(
+      columns,
+      metadata.records[1],
+      {
+        sequencingBarcode: 'custom_barcode_123',
+        submissionId: 'tampered_id',
+      },
+      sourceIds,
+      options,
+    );
+
+    expect(filled.sequencingBarcode).toBe('custom_barcode_123');
+    expect(filled.submissionId).toBe('merged_sub_1_sub_2');
+    expect(filled.groupId).toBe('42');
   });
 });

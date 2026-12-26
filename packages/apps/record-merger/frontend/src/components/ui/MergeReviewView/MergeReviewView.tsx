@@ -41,12 +41,9 @@ import type {
 } from '../../../models/pipeline.models';
 import { recordMergerStore } from '../../../stores/recordMergerStore';
 import {
-  computeDifferingMetadataColumns,
-  computeSourceOptionsByColumn,
-  countUnresolvedDifferingFields,
+  evaluateMetadataMergeState,
   getDefaultCombinedRecordId,
-  getMetadataColumns,
-  isDerivedMetadataColumn,
+  isReadOnlyMetadataColumn,
 } from '../../../utils/MetadataMergeUtil';
 
 import { MetadataFieldResolver } from './MetadataFieldResolver';
@@ -71,10 +68,6 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
   const resetMergedMetadata = useStore(recordMergerStore, (state) => state.resetMergedMetadata);
 
   const hasLoadedMetadata = Boolean(parsedMetadata?.columns && parsedMetadata.columns.length > 0);
-  const columns = useMemo(
-    () => getMetadataColumns(parsedMetadata),
-    [parsedMetadata],
-  );
 
   const defaultCombinedId = useMemo(
     () => getDefaultCombinedRecordId(consensusResult.selectedSubmissionIds),
@@ -95,30 +88,25 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
     return map;
   }, [parsedFasta]);
 
-  const sourceOptionsByColumn = useMemo(
-    () => computeSourceOptionsByColumn(columns, consensusResult.selectedIds, parsedMetadata, matchKeyField),
-    [columns, consensusResult.selectedIds, matchKeyField, parsedMetadata],
-  );
-
-  const differingColumns = useMemo(
-    () => computeDifferingMetadataColumns(columns, sourceOptionsByColumn),
-    [columns, sourceOptionsByColumn],
+  const {
+    columns,
+    differingColumns,
+    sourceOptionsByColumn,
+    unresolvedCount,
+    unresolvedReadOnlyColumns,
+  } = useMemo(
+    () => evaluateMetadataMergeState({
+      matchKeyField,
+      mergedValues: mergedMetadataValues,
+      parsedMetadata,
+      selectedIds: consensusResult.selectedIds,
+    }),
+    [consensusResult.selectedIds, matchKeyField, mergedMetadataValues, parsedMetadata],
   );
 
   const differingColumnSet = useMemo(
     () => new Set(differingColumns),
     [differingColumns],
-  );
-
-  const unresolvedCount = useMemo(
-    () => countUnresolvedDifferingFields(differingColumns, mergedMetadataValues),
-    [differingColumns, mergedMetadataValues],
-  );
-  const unresolvedDerivedColumns = useMemo(
-    () => differingColumns.filter((column) => (
-      isDerivedMetadataColumn(column) && !mergedMetadataValues[column]?.trim()
-    )),
-    [differingColumns, mergedMetadataValues],
   );
 
   const [curationFilter, setCurationFilter] = useState<CurationFilter>(
@@ -277,8 +265,8 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
       )}
       {unresolvedCount > 0 && (
         <Alert severity={'warning'}>
-          {unresolvedDerivedColumns.length > 0
-            ? `System-derived ${unresolvedDerivedColumns.join(', ')} values conflict across the selected source records and cannot be edited here. Return to record selection or fix the source metadata before continuing.`
+          {unresolvedReadOnlyColumns.length > 0
+            ? `System-derived ${unresolvedReadOnlyColumns.join(', ')} values conflict across the selected source records and cannot be edited here. Return to record selection or fix the source metadata before continuing.`
             : `Resolve all ${differingColumns.length} differing metadata ${differingColumns.length === 1 ? 'field' : 'fields'} before continuing. ${unresolvedCount} ${unresolvedCount === 1 ? 'field remains' : 'fields remain'} unresolved.`}
         </Alert>
       )}
@@ -320,12 +308,12 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
                 {columns.map((col) => {
                   const hasDiff = differingColumnSet.has(col);
                   const isResolved = Boolean(mergedMetadataValues[col]?.trim());
-                  const isDerived = isDerivedMetadataColumn(col);
+                  const isReadOnly = isReadOnlyMetadataColumn(col);
                   let fieldStatusColor: 'success' | 'warning' = 'warning';
-                  let fieldStatusLabel = 'Differs';
-                  if (isDerived || isResolved) {
+                  let fieldStatusLabel = isReadOnly ? 'Conflict' : 'Differs';
+                  if (isResolved) {
                     fieldStatusColor = 'success';
-                    fieldStatusLabel = isDerived ? 'Derived' : 'Resolved';
+                    fieldStatusLabel = isReadOnly ? 'Derived' : 'Resolved';
                   }
                   return (
                     <TableCell
@@ -516,7 +504,7 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
         </Box>
         <TextField
           fullWidth
-          helperText={'FASTA header identifier for the merged sequence (automatically syncs matching ID metadata columns)'}
+          helperText={'Derived from the selected source IDs and used identically in the FASTA header and metadata TSV'}
           label={'Combined Sequence ID'}
           size={'small'}
           slotProps={{ input: { readOnly: true } }}
@@ -528,7 +516,7 @@ export const MergeReviewView = ({ alignmentResult, consensusResult }: MergeRevie
             <MetadataFieldResolver
               column={col}
               isDiffering={differingColumnSet.has(col)}
-              isReadOnly={isDerivedMetadataColumn(col)}
+              isReadOnly={isReadOnlyMetadataColumn(col)}
               key={col}
               onChangeValue={onChangeMetadataValue}
               sourceOptions={sourceOptionsByColumn[col] ?? []}

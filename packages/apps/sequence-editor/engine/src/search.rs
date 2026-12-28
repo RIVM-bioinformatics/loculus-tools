@@ -7,6 +7,10 @@ use wasm_bindgen::prelude::*;
 #[path = "search_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "search_bench.rs"]
+mod benchmarks;
+
 const MAX_SEARCH_RESULTS: usize = 10_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

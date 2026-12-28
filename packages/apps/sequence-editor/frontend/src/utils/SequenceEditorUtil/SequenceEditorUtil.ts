@@ -1070,6 +1070,23 @@ export class SequenceEditorUtil {
     return rows;
   }
 
+  public static getScrollLeftForReadingModeChange(
+    scrollLeft: number,
+    readingMode: READING_MODE,
+    prevReadingMode: READING_MODE,
+  ): number {
+    if (readingMode === prevReadingMode) {
+      return scrollLeft;
+    }
+    if (readingMode === READING_MODE.AMINO_ACIDS_CONDENSED) {
+      return scrollLeft / 3;
+    }
+    if (prevReadingMode === READING_MODE.AMINO_ACIDS_CONDENSED) {
+      return scrollLeft * 3;
+    }
+    return scrollLeft;
+  }
+
   public static getSelectedFasta(fasta: string, selection: EditorSelection | null): string {
     if (!selection) {
       return '';

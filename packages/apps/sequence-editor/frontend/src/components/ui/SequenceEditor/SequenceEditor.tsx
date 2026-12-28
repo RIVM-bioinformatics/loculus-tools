@@ -572,14 +572,32 @@ export const SequenceEditor = () => {
       visibleRangeRequestRef.current += 1;
       unsubscribeItems.forEach(unsubscribe => unsubscribe());
     };
-  }, [editorService, geometrySubject, metaSubject, selectionSubject, updateScrollbars, updateVisibleRange, visibleRangeSubject]);
+  }, [editorService, geometrySubject, metaSubject, scrollSubject, selectionSubject, updateScrollbars, updateVisibleRange, visibleRangeSubject]);
 
   useEffect(() => {
     const unsubscribeItems = [
       sequenceEditorStore.subscribe((state, prevState) => {
         if (state.readingMode !== prevState.readingMode || state.readingFrame !== prevState.readingFrame) {
           cachedGridRangeWithViewPortResultRef.current = null;
+          const scrollContainer = state.readingMode !== prevState.readingMode
+            ? scrollContainerRef.current
+            : null;
+          const prevScrollLeft = scrollContainer?.scrollLeft;
           updateScrollbars();
+          if (scrollContainer && prevScrollLeft !== undefined) {
+            const scrollLeft = SequenceEditorUtil.getScrollLeftForReadingModeChange(
+              prevScrollLeft,
+              state.readingMode,
+              prevState.readingMode,
+            );
+            if (scrollLeft !== prevScrollLeft) {
+              scrollContainer.scrollLeft = scrollLeft;
+              scrollSubject.next({
+                scrollLeft: scrollContainer.scrollLeft,
+                scrollTop: scrollContainer.scrollTop,
+              });
+            }
+          }
           updateVisibleRange();
         }
         if (SequenceEditorUtil.shouldReapplySearchOnReadingFrameChange(state.readingFrame, prevState.readingFrame)) {

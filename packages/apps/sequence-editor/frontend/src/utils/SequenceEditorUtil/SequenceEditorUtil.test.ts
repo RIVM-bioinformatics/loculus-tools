@@ -191,6 +191,23 @@ describe('SequenceEditorUtil.getDisplayAlignmentWidth', () => {
   });
 });
 
+describe('SequenceEditorUtil.getScrollLeftForReadingModeChange', () => {
+  it.each([
+    [READING_MODE.AMINO_ACIDS_CONDENSED, READING_MODE.AMINO_ACIDS_CONDENSED, 90],
+    [READING_MODE.NUCLEOTIDE, READING_MODE.AMINO_ACIDS, 90],
+    [READING_MODE.NUCLEOTIDE, READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS, 90],
+    [READING_MODE.AMINO_ACIDS, READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS, 90],
+    [READING_MODE.NUCLEOTIDE, READING_MODE.AMINO_ACIDS_CONDENSED, 30],
+    [READING_MODE.AMINO_ACIDS, READING_MODE.AMINO_ACIDS_CONDENSED, 30],
+    [READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS, READING_MODE.AMINO_ACIDS_CONDENSED, 30],
+    [READING_MODE.AMINO_ACIDS_CONDENSED, READING_MODE.NUCLEOTIDE, 270],
+    [READING_MODE.AMINO_ACIDS_CONDENSED, READING_MODE.AMINO_ACIDS, 270],
+    [READING_MODE.AMINO_ACIDS_CONDENSED, READING_MODE.NUCLEOTIDE_PLUS_AMINO_ACIDS, 270],
+  ])('scales scrollLeft from %s to %s', (prevReadingMode, readingMode, expectedScrollLeft) => {
+    expect(SequenceEditorUtil.getScrollLeftForReadingModeChange(90, readingMode, prevReadingMode)).toBe(expectedScrollLeft);
+  });
+});
+
 describe('SequenceEditorUtil.shouldClearSelectionOnReadingViewChange', () => {
   it.each([
     {

@@ -9,7 +9,6 @@
 mod alphabets;
 mod constants;
 mod history;
-mod search_algorithms;
 
 use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
 use history::UndoCommand;
@@ -18,35 +17,13 @@ use history::structs::{
     InsertAtSubsetRecord, PrependedSequencesRecord, RowReorderRecord, SubstitutionRecord,
 };
 
-use alphabets::{is_amino, is_gap, is_iupac, translate_codon};
+use alphabets::{is_gap, is_iupac, translate_codon};
 use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, SequenceSet};
-use search_algorithms::{MAX_SEARCH_RESULTS, Match, MatrixType, SearchResult, naive_search};
 use serde::Serialize;
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 
-// Bound to the JS `console.log`, so this works in both the main thread and
-// Web Worker (the engine's actual home) — both expose a global `console`.
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
-}
-
-/// `println!`-style logging that shows up in the browser/worker devtools
-/// console. Use like `console_log!("query={:?} rows={}", query, n);`.
-#[cfg(target_arch = "wasm32")]
-macro_rules! console_log {
-    ($($arg:tt)*) => { log(&format!($($arg)*)) };
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-macro_rules! console_log {
-    ($($arg:tt)*) => {
-        let _ = format!($($arg)*);
-    };
-}
+mod search;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -730,171 +707,31 @@ impl MsaEngine {
         js_sys::Uint8Array::from(&self.viewport_buffer[..])
     }
 
-    /// create a function for checking the query input
-    /// It should be in the alphabet of the sequences, otherwise return an error message
-    fn is_valid_nucleotide_query(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return false;
-        }
-        for b in query.bytes().map(|byte| byte.to_ascii_uppercase()) {
-            if !is_iupac(b) && !is_gap(b) {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn is_valid_amino_acid_query(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return false;
-        }
-        for b in query.bytes().map(|byte| byte.to_ascii_uppercase()) {
-            if !is_amino(b) && !is_gap(b) {
-                return false;
-            }
-        }
-        true
-    }
-
-    fn is_valid_record_name_query(&self, query: &str) -> bool {
-        if query.is_empty() {
-            return false;
-        }
-        // Record names can contain arbitrary UTF-8 characters (e.g. internationalized headers).
-        // Disallow newlines and null bytes which cannot appear in FASTA headers.
-        !query.chars().any(|c| c == '\n' || c == '\r' || c == '\0')
-    }
-
-    fn search_nucleotide(&self, query: &str) -> SearchResult {
-        if self.nucleotide_sequences.is_empty() || !self.is_valid_nucleotide_query(query) {
-            SearchResult::empty(query)
-        } else {
-            naive_search(&self.nucleotide_sequences, query, MatrixType::Nucleotide)
-        }
-    }
-
-    // TODO: check/reimplement for updated amino acid sequences
-    fn search_amino_acid(&self, query: &str) -> SearchResult {
-        if self.aminoacid_sequences.is_empty() || !self.is_valid_amino_acid_query(query) {
-            return SearchResult::empty(query);
-        }
-        // let amino_acid_bytes: Vec<Vec<u8>> = self
-        //     .aminoacid_sequences
-        //     .iter()
-        //     .map(|s| {
-        //         let mut combined = s.frame_1.clone();
-        //         combined.extend_from_slice(&s.frame_2);
-        //         combined.extend_from_slice(&s.frame_3);
-        //         combined
-        //     })
-        //     .collect();
-
-        naive_search(&self.aminoacid_sequences, query, MatrixType::AminoAcid)
-    }
-
-    fn search_record_names(&self, query: &str) -> SearchResult {
-        if self.names.is_empty() || !self.is_valid_record_name_query(query) {
-            SearchResult::empty(query)
-        } else {
-            let query_uppercase = query.to_uppercase();
-            let mut positions = Vec::new();
-            let mut truncated = false;
-            for (row, name) in self.names.iter().enumerate() {
-                if name.to_uppercase().contains(&query_uppercase) {
-                    if positions.len() == MAX_SEARCH_RESULTS {
-                        truncated = true;
-                        break;
-                    }
-                    positions.push(Match {
-                        row,
-                        col: 0,
-                        matrix_type: MatrixType::RecordName,
-                    });
-                }
-            }
-            SearchResult {
-                query: query.to_string(),
-                num_matches: positions.len(),
-                truncated,
-                positions,
-            }
-        }
-    }
-
-    fn search_all(&self, query: &str, check_record_names: bool) -> SearchResult {
-        let nucleotide_result = self.search_nucleotide(query);
-        let amino_acid_result = self.search_amino_acid(query);
-        let record_names_result = if check_record_names {
-            self.search_record_names(query)
-        } else {
-            SearchResult::empty(query)
-        };
-
-        let mut truncated = nucleotide_result.truncated
-            || amino_acid_result.truncated
-            || record_names_result.truncated;
-        let mut all_positions = nucleotide_result.positions;
-        all_positions.extend(amino_acid_result.positions);
-        all_positions.extend(record_names_result.positions);
-        if all_positions.len() > MAX_SEARCH_RESULTS {
-            all_positions.truncate(MAX_SEARCH_RESULTS);
-            truncated = true;
-        }
-
-        SearchResult {
-            query: query.to_string(),
-            num_matches: all_positions.len(),
-            truncated,
-            positions: all_positions,
-        }
-    }
-
-    #[wasm_bindgen]
-    pub fn search(&self, query: String, check_record_names: bool) -> Result<JsValue, JsValue> {
-        console_log!(
-            "Starting search with query: {}\nRecord names check: {}",
-            query,
-            check_record_names
-        );
-
-        let combined_result = self.search_all(&query, check_record_names);
-
-        console_log!("Number of matches: {}", combined_result.num_matches);
-
-        serde_wasm_bindgen::to_value(&combined_result)
-            .map_err(|e| JsValue::from_str(&e.to_string()))
-    }
-
-    fn get_amino_acid_codon_overlay(
+    fn create_codon_overlay(
         reading_frame: u8,
+        aminoacid_sequences: &[Vec<u8>],
         nucleotide_sequences: &[Vec<u8>],
         alignment_width: usize,
     ) -> Vec<Vec<u8>> {
-        let mut amino_acid_codon_overlay = Vec::new();
-        let frame_offset = usize::from(reading_frame - 1);
-        for seq in nucleotide_sequences.iter() {
-            let mut amino_acid_codon_overlay_per_seq: Vec<u8> = Vec::new();
+        nucleotide_sequences
+            .iter()
+            .zip(aminoacid_sequences)
+            .map(|(nucleotide_seq, amino_seq)| {
+                let mut overlay = Vec::with_capacity(alignment_width);
+                let prefix_length = usize::from(reading_frame - 1).min(nucleotide_seq.len());
+                overlay.resize(prefix_length, b'X');
 
-            //Check if the sequence is shorter than the frame offset and adjust accordingly
-            let sequence_frame_offset = frame_offset.min(seq.len());
-
-            // add X for incomplete codon at the start based on reading_frame
-            amino_acid_codon_overlay_per_seq.extend(vec![b'X'; sequence_frame_offset]);
-
-            // translate codons in the sequence starting from the reading frame offset
-            for codon in seq[sequence_frame_offset..].chunks(3) {
-                if codon.len() < 3 {
-                    // if the codon is incomplete, fill with X
-                    amino_acid_codon_overlay_per_seq.extend(vec![b'X'; codon.len()]);
-                } else {
-                    let translated_codon = translate_codon([codon[0], codon[1], codon[2]]);
-                    amino_acid_codon_overlay_per_seq.extend(vec![translated_codon; 3]);
+                for (amino_index, codon) in (usize::from(prefix_length > 0)..)
+                    .zip(nucleotide_seq[prefix_length..].chunks(3))
+                {
+                    let amino = amino_seq[amino_index];
+                    overlay.extend(std::iter::repeat_n(amino, codon.len()));
                 }
-            }
-            amino_acid_codon_overlay_per_seq.resize(alignment_width, b' ');
-            amino_acid_codon_overlay.push(amino_acid_codon_overlay_per_seq);
-        }
-        amino_acid_codon_overlay
+
+                overlay.resize(alignment_width, b' ');
+                overlay
+            })
+            .collect()
     }
 
     #[wasm_bindgen]
@@ -902,34 +739,20 @@ impl MsaEngine {
         &mut self,
         reading_frame: u8,
     ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
-        if !(1..=3).contains(&reading_frame) {
-            return Err(
-                StructuredEngineError::from(TranslateError::InvalidReadingFrame {
-                    frame: reading_frame,
-                })
-                .into(),
-            );
-        }
+        self.ensure_amino_acid_cache(reading_frame)
+            .map_err(JsValue::from)?;
 
-        if !self.include_codon_map {
+        if !self.include_codon_map || self.nucleotide_sequences.is_empty() {
             return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.nucleotide_sequences.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.codon_overlay.is_empty() || self.reading_frame != Some(reading_frame) {
-            self.set_reading_frame(Some(reading_frame));
-            self.codon_overlay = Self::get_amino_acid_codon_overlay(
-                reading_frame,
-                &self.nucleotide_sequences,
-                self.alignment_width,
-            );
         }
 
         if self.codon_overlay.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+            self.codon_overlay = Self::create_codon_overlay(
+                reading_frame,
+                &self.aminoacid_sequences,
+                &self.nucleotide_sequences,
+                self.alignment_width,
+            );
         }
 
         Ok(js_sys::Uint8Array::from(
@@ -942,11 +765,8 @@ impl MsaEngine {
     /// `nucleotide_sequences` is a slice of nucleotide sequences to translate.
     ///
     /// Returns a vector of amino acid sequences corresponding to the input nucleotide sequences.
-    fn get_amino_acid_sequences(
-        reading_frame: u8,
-        nucleotide_sequences: &[Vec<u8>],
-    ) -> Vec<Vec<u8>> {
-        let mut amino_acid_sequences = Vec::new();
+    fn translate_amino_acids(reading_frame: u8, nucleotide_sequences: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        let mut aminoacid_sequences = Vec::new();
         let frame_offset = usize::from(reading_frame - 1);
         for seq in nucleotide_sequences.iter() {
             let mut amino_acid_sequence: Vec<u8> = Vec::new();
@@ -966,14 +786,45 @@ impl MsaEngine {
                     amino_acid_sequence.extend(vec![translated_codon]);
                 }
             }
-            amino_acid_sequences.push(amino_acid_sequence);
+            aminoacid_sequences.push(amino_acid_sequence);
         }
 
-        let alignment_width = amino_acid_sequences.iter().map(Vec::len).max().unwrap_or(0);
-        for amino_acid_sequence in &mut amino_acid_sequences {
+        let alignment_width = aminoacid_sequences.iter().map(Vec::len).max().unwrap_or(0);
+        for amino_acid_sequence in &mut aminoacid_sequences {
             amino_acid_sequence.resize(alignment_width, b' ');
         }
-        amino_acid_sequences
+        aminoacid_sequences
+    }
+
+    fn ensure_amino_acid_cache(&mut self, reading_frame: u8) -> Result<(), StructuredEngineError> {
+        if !(1..=3).contains(&reading_frame) {
+            return Err(TranslateError::InvalidReadingFrame {
+                frame: reading_frame,
+            }
+            .into());
+        }
+
+        if self.aminoacid_sequences.is_empty() || self.reading_frame != Some(reading_frame) {
+            self.aminoacid_sequences =
+                Self::translate_amino_acids(reading_frame, &self.nucleotide_sequences);
+            self.reading_frame = Some(reading_frame);
+            self.codon_overlay.clear(); // this makes sure that the codon overlay is invalidated when the aminoacid sequences are updated
+        }
+
+        Ok(())
+    }
+
+    #[wasm_bindgen]
+    pub fn get_aminoacid_sequences(
+        &mut self,
+        reading_frame: u8,
+    ) -> Result<js_sys::Uint8Array, JsValue> {
+        self.ensure_amino_acid_cache(reading_frame)
+            .map_err(JsValue::from)?;
+
+        Ok(js_sys::Uint8Array::from(
+            self.aminoacid_sequences.concat().as_slice(),
+        ))
     }
 
     #[wasm_bindgen]
@@ -981,30 +832,9 @@ impl MsaEngine {
         &mut self,
         reading_frame: u8,
     ) -> Result<js_sys::Uint8Array, wasm_bindgen::JsValue> {
-        if !(1..=3).contains(&reading_frame) {
-            return Err(
-                StructuredEngineError::from(TranslateError::InvalidReadingFrame {
-                    frame: reading_frame,
-                })
-                .into(),
-            );
-        }
-
-        if !self.include_translation_map {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.nucleotide_sequences.is_empty() {
-            return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-        }
-
-        if self.aminoacid_sequences.is_empty() || self.reading_frame != Some(reading_frame) {
-            self.set_reading_frame(Some(reading_frame));
-            self.aminoacid_sequences =
-                Self::get_amino_acid_sequences(reading_frame, &self.nucleotide_sequences);
-        }
-
-        if self.aminoacid_sequences.is_empty() {
+        self.ensure_amino_acid_cache(reading_frame)
+            .map_err(JsValue::from)?;
+        if !self.include_translation_map || self.nucleotide_sequences.is_empty() {
             return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
         }
 
@@ -2182,5 +2012,3 @@ pub fn align_fasta(fasta_content: &str) -> Result<String, StructuredEngineError>
 mod alphabets_tests;
 #[cfg(test)]
 mod engine_tests;
-#[cfg(test)]
-mod search_algorithms_tests;

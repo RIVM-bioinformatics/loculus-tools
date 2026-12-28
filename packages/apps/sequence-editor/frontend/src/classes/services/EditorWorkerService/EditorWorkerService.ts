@@ -10,6 +10,7 @@ import type {
   EngineViewportResult,
   EngineWorkerApi,
   MoveRowsOptions,
+  READING_MODE,
   ViewportBounds,
 } from '../../../models/editor.models';
 import { EDITOR_DIRECTION } from '../../../models/editor.models';
@@ -278,9 +279,9 @@ export class EditorWorkerService {
     }, abortSignal);
   }
 
-  public search(query: string, checkRecordNames: boolean, abortSignal?: AbortSignal): CommandResultWithAbortSignal<EngineSearchResult> {
+  public search(query: string, readingMode: READING_MODE, readingFrame: number, abortSignal?: AbortSignal): CommandResultWithAbortSignal<EngineSearchResult> {
     return this.runCommand(async () => {
-      return await this.engineWorkerProxy.search(query, checkRecordNames);
+      return await this.engineWorkerProxy.search(query, readingMode, readingFrame);
     }, abortSignal);
   }
 

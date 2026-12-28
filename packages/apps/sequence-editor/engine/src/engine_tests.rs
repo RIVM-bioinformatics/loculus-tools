@@ -71,19 +71,6 @@ fn out_of_range_base_returns_zero() {
 }
 
 #[test]
-fn nucleotide_search_accepts_lowercase_queries() {
-    let e = engine_with_sample();
-    let result = e.search_nucleotide("atgc");
-
-    assert_eq!(result.query, "atgc");
-    assert_eq!(result.num_matches, 3);
-    assert_eq!(result.positions.len(), 3);
-    assert_eq!((result.positions[0].row, result.positions[0].col), (0, 0));
-    assert_eq!((result.positions[1].row, result.positions[1].col), (0, 4));
-    assert_eq!((result.positions[2].row, result.positions[2].col), (2, 0));
-}
-
-#[test]
 fn empty_fasta_loads_zero() {
     let mut e = MsaEngine::new();
     assert_eq!(e.load_fasta("").unwrap(), 0);
@@ -949,7 +936,8 @@ fn move_horizontal_skips_short_rows_in_ragged_alignment() {
 #[test]
 fn codon_overlay_check_sequence_lengths() {
     let sequences = [b"AATGGT".to_vec(), b"A".to_vec(), Vec::new()];
-    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 6);
+    let amino_acids = MsaEngine::translate_amino_acids(1, &sequences);
+    let overlay = MsaEngine::create_codon_overlay(1, &amino_acids, &sequences, 6);
 
     assert_eq!(
         overlay,
@@ -959,14 +947,15 @@ fn codon_overlay_check_sequence_lengths() {
 
 #[test]
 fn translate_invalid_reading_frame_returns_structured_error() {
-    for frame in [0, 5] {
-        let err: StructuredEngineError = TranslateError::InvalidReadingFrame { frame }.into();
+    let mut engine = engine_with_sample();
+
+    for frame in [0, 4] {
+        let err = engine.ensure_amino_acid_cache(frame).unwrap_err();
         assert_eq!(err.code, "InvalidReadingFrame");
         assert_eq!(
-            err.message,
-            format!("Invalid reading frame {frame}; expected frame 1, 2, or 3")
+            err.context.as_ref().and_then(|context| context.frame),
+            Some(frame)
         );
-        assert_eq!(err.context.as_ref().unwrap().frame, Some(frame));
     }
 }
 
@@ -1008,25 +997,38 @@ fn setting_reading_frame_clears_translation_caches_only_when_changed() {
 #[test]
 fn codon_overlay_check_reading_frame_offset() {
     let sequences = [b"ATGTT".to_vec(), b"A".to_vec(), Vec::new()];
+    let frame_1 = MsaEngine::translate_amino_acids(1, &sequences);
+    let frame_2 = MsaEngine::translate_amino_acids(2, &sequences);
+    let frame_3 = MsaEngine::translate_amino_acids(3, &sequences);
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(1, &sequences, 5),
+        MsaEngine::create_codon_overlay(1, &frame_1, &sequences, 5),
         [b"MMMXX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(2, &sequences, 5),
+        MsaEngine::create_codon_overlay(2, &frame_2, &sequences, 5),
         [b"XCCCX".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_codon_overlay(3, &sequences, 5),
+        MsaEngine::create_codon_overlay(3, &frame_3, &sequences, 5),
         [b"XXVVV".to_vec(), b"X    ".to_vec(), b"     ".to_vec()]
     );
 }
 
 #[test]
+fn codon_overlay_is_derived_from_amino_acids() {
+    let nucleotides = [b"ATGTTT".to_vec()];
+    let amino_acids = MsaEngine::translate_amino_acids(1, &nucleotides);
+    let overlay = MsaEngine::create_codon_overlay(1, &amino_acids, &nucleotides, 6);
+
+    assert_eq!(overlay, [b"MMMFFF".to_vec()]);
+}
+
+#[test]
 fn codon_overlay_has_one_alignment_width_stride_per_sequence() {
     let sequences = [b"ATG".to_vec(), b"A".to_vec(), Vec::new()];
+    let amino_acids = MsaEngine::translate_amino_acids(1, &sequences);
     let alignment_width = 3;
-    let overlay = MsaEngine::get_amino_acid_codon_overlay(1, &sequences, alignment_width);
+    let overlay = MsaEngine::create_codon_overlay(1, &amino_acids, &sequences, alignment_width);
     let flattened = overlay.concat();
 
     assert_eq!(flattened.len(), sequences.len() * alignment_width);
@@ -1043,7 +1045,7 @@ fn translated_sequences_have_fixed_width_for_all_reading_frames() {
     ];
 
     assert_eq!(
-        MsaEngine::get_amino_acid_sequences(1, &sequences),
+        MsaEngine::translate_amino_acids(1, &sequences),
         [
             b"MK".to_vec(),
             b"M ".to_vec(),
@@ -1052,7 +1054,7 @@ fn translated_sequences_have_fixed_width_for_all_reading_frames() {
         ]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_sequences(2, &sequences),
+        MsaEngine::translate_amino_acids(2, &sequences),
         [
             b"X*X".to_vec(),
             b"XX ".to_vec(),
@@ -1061,7 +1063,7 @@ fn translated_sequences_have_fixed_width_for_all_reading_frames() {
         ]
     );
     assert_eq!(
-        MsaEngine::get_amino_acid_sequences(3, &sequences),
+        MsaEngine::translate_amino_acids(3, &sequences),
         [
             b"XEX".to_vec(),
             b"XX ".to_vec(),
@@ -1069,6 +1071,45 @@ fn translated_sequences_have_fixed_width_for_all_reading_frames() {
             b"X  ".to_vec()
         ]
     );
+}
+
+#[test]
+fn aminoacid_cache_tracks_requested_reading_frame() {
+    let mut engine = engine_with_sample();
+    engine.ensure_amino_acid_cache(2).unwrap();
+
+    assert_eq!(engine.reading_frame, Some(2));
+    assert!(!engine.aminoacid_sequences.is_empty());
+}
+
+#[test]
+fn repeated_frame_is_reused() {
+    let mut engine = engine_with_sample();
+    engine.ensure_amino_acid_cache(1).unwrap();
+    let cache = engine.aminoacid_sequences.clone();
+    engine.ensure_amino_acid_cache(1).unwrap();
+
+    assert_eq!(cache, engine.aminoacid_sequences);
+}
+
+#[test]
+fn changing_frame_rebuilds_translation_cache() {
+    let mut engine = engine_with_sample();
+    let frame_1 = engine.aminoacid_sequences.clone();
+    engine.ensure_amino_acid_cache(2).unwrap();
+
+    assert_eq!(engine.reading_frame, Some(2));
+    assert_ne!(frame_1, engine.aminoacid_sequences);
+}
+
+#[test]
+fn changing_frame_invalidates_overlay() {
+    let mut engine = engine_with_sample();
+    engine.ensure_amino_acid_cache(1).unwrap();
+    engine.codon_overlay = vec![vec![1u8]; engine.nucleotide_sequences.len()];
+    engine.ensure_amino_acid_cache(2).unwrap();
+
+    assert!(engine.codon_overlay.is_empty());
 }
 
 #[test]
@@ -1454,195 +1495,6 @@ fn private_edit_errors_map_to_stable_categories() {
         }),
         EditError::MoveNoGapTarget
     );
-}
-
-// ── search_record_names ──
-//
-// `search_record_names` is a private `MsaEngine` method, not a free function
-// — it can only be called on an `&self`/`&mut self` engine instance, and only
-// from this crate (or a descendant module like this one, via `use super::*;`).
-
-#[test]
-fn search_record_names_matches_substring_in_every_name() {
-    let e = engine_with_sample(); // names: "seq1", "seq2", "seq3"
-
-    let result = e.search_record_names("seq");
-
-    assert_eq!(result.query, "seq");
-    assert_eq!(result.num_matches, 3);
-    assert_eq!(result.positions.len(), 3);
-    assert_eq!(result.positions[0].row, 0);
-    assert_eq!(result.positions[1].row, 1);
-    assert_eq!(result.positions[2].row, 2);
-    assert!(
-        result
-            .positions
-            .iter()
-            .all(|m| m.matrix_type == MatrixType::RecordName)
-    );
-}
-
-#[test]
-fn search_record_names_matches_only_matching_rows() {
-    let e = engine_with_sample(); // names: "seq1", "seq2", "seq3"
-
-    let result = e.search_record_names("seq2");
-
-    assert_eq!(result.num_matches, 1);
-    assert_eq!(result.positions[0].row, 1);
-}
-
-#[test]
-fn search_record_names_returns_empty_when_no_sequences_loaded() {
-    let e = MsaEngine::new();
-
-    let result = e.search_record_names("seq");
-
-    assert_eq!(result.num_matches, 0);
-    assert!(result.positions.is_empty());
-}
-
-#[test]
-fn search_record_names_empty_query_returns_empty() {
-    let e = engine_with_sample();
-
-    let result = e.search_record_names("");
-
-    assert_eq!(result.num_matches, 0);
-    assert!(!result.truncated);
-    assert!(result.positions.is_empty());
-}
-
-#[test]
-fn search_record_names_case_insensitive_matching() {
-    let e = engine_with_sample(); // names: "seq1 first record", "seq2", "seq3 third record"
-
-    // Uppercase query
-    let upper = e.search_record_names("SEQ");
-    assert_eq!(upper.num_matches, 3);
-
-    // Mixed case query
-    let mixed = e.search_record_names("sEq");
-    assert_eq!(mixed.num_matches, 3);
-
-    // Substring in header description
-    let desc = e.search_record_names("RECORD");
-    assert_eq!(desc.num_matches, 2);
-    assert_eq!(desc.positions[0].row, 0);
-    assert_eq!(desc.positions[1].row, 2);
-}
-
-#[test]
-fn search_record_names_limits_high_frequency_matches() {
-    let mut e = MsaEngine::new();
-    let mut fasta = String::new();
-    for i in 0..(MAX_SEARCH_RESULTS + 5) {
-        fasta.push_str(&format!(">seq_{i}\nATGC\n"));
-    }
-    e.load_fasta(&fasta).expect("valid FASTA");
-
-    let result = e.search_record_names("seq_");
-    assert_eq!(result.num_matches, MAX_SEARCH_RESULTS);
-    assert!(result.truncated);
-    assert_eq!(result.positions.len(), MAX_SEARCH_RESULTS);
-}
-
-#[test]
-fn search_record_names_utf8_queries() {
-    let mut e = MsaEngine::new();
-    e.load_fasta(">sēq 1 first record\nATGC\n>record_čšž\nATGC\n")
-        .expect("valid FASTA");
-
-    let result = e.search_record_names("sēq");
-    assert_eq!(result.query, "sēq");
-    assert_eq!(result.num_matches, 1);
-    assert_eq!(result.positions[0].row, 0);
-
-    let result_upper = e.search_record_names("ČŠŽ");
-    assert_eq!(result_upper.query, "ČŠŽ");
-    assert_eq!(result_upper.num_matches, 1);
-    assert_eq!(result_upper.positions[0].row, 1);
-}
-
-#[test]
-fn search_record_names_rejects_newlines_and_null_bytes() {
-    let e = engine_with_sample();
-
-    let newline_result = e.search_record_names("seq\n1");
-    assert_eq!(newline_result.num_matches, 0);
-    assert!(!newline_result.truncated);
-    assert!(newline_result.positions.is_empty());
-
-    let null_result = e.search_record_names("seq\0name");
-    assert_eq!(null_result.num_matches, 0);
-    assert!(!null_result.truncated);
-    assert!(null_result.positions.is_empty());
-}
-
-#[test]
-fn search_all_empty_query_returns_empty_result() {
-    let e = engine_with_sample();
-
-    let result = e.search_all("", true);
-    assert_eq!(result.query, "");
-    assert_eq!(result.num_matches, 0);
-    assert!(!result.truncated);
-    assert!(result.positions.is_empty());
-}
-
-#[test]
-fn search_all_combines_nucleotide_and_record_name_matches() {
-    let e = engine_with_sample(); // names: "seq1 ...", "seq2", "seq3 ..."; seqs: "ATGC...", "ATGC...", "ATGC..."
-
-    // Check with check_record_names = true: should find record names
-    let with_names = e.search_all("seq", true);
-    assert_eq!(with_names.num_matches, 3);
-    assert_eq!(with_names.positions.len(), 3);
-    assert!(
-        with_names
-            .positions
-            .iter()
-            .all(|m| m.matrix_type == MatrixType::RecordName)
-    );
-
-    // Check with check_record_names = false: should not find record names
-    let without_names = e.search_all("seq", false);
-    assert_eq!(without_names.num_matches, 0);
-    assert!(without_names.positions.is_empty());
-}
-
-#[test]
-fn search_all_truncates_at_max_limit_across_sources() {
-    let mut e = MsaEngine::new();
-    let mut fasta = String::new();
-    // 6,000 records named "a_rec_...", each with sequence "ATGC".
-    // Query "A" matches each header once (6,000 header hits < 10,000)
-    // and each sequence once (6,000 nucleotide hits < 10,000).
-    // Neither individual source is truncated, but their combined 12,000 hits
-    // exceed MAX_SEARCH_RESULTS, exercising cross-source truncation in search_all.
-    for i in 0..6_000 {
-        fasta.push_str(&format!(">a_rec_{i}\nATGC\n"));
-    }
-    e.load_fasta(&fasta).expect("valid FASTA");
-
-    let result = e.search_all("A", true);
-    assert_eq!(result.num_matches, MAX_SEARCH_RESULTS);
-    assert!(result.truncated);
-    assert_eq!(result.positions.len(), MAX_SEARCH_RESULTS);
-
-    // Verify both sources contributed to the combined result before truncation
-    let nucleotide_count = result
-        .positions
-        .iter()
-        .filter(|m| m.matrix_type == MatrixType::Nucleotide)
-        .count();
-    let record_name_count = result
-        .positions
-        .iter()
-        .filter(|m| m.matrix_type == MatrixType::RecordName)
-        .count();
-    assert_eq!(nucleotide_count, 6_000);
-    assert_eq!(record_name_count, 4_000);
 }
 
 // ── realign ──

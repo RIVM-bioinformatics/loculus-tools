@@ -62,6 +62,12 @@ describe('SequenceActionsBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Amino acids' }));
 
     expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
+    expect(onBeforeReadingViewChange).toHaveBeenCalledExactlyOnceWith(
+      READING_MODE.AMINO_ACIDS,
+      READING_MODE.NUCLEOTIDE,
+      1,
+      1,
+    );
     expect(sequenceEditorStore.getState().readingMode).toBe(READING_MODE.AMINO_ACIDS);
   });
 
@@ -78,6 +84,12 @@ describe('SequenceActionsBar', () => {
     fireEvent.click(screen.getByRole('button', { name: '2' }));
 
     expect(onBeforeReadingViewChange).toHaveBeenCalledOnce();
+    expect(onBeforeReadingViewChange).toHaveBeenCalledExactlyOnceWith(
+      READING_MODE.AMINO_ACIDS,
+      READING_MODE.AMINO_ACIDS,
+      2,
+      1,
+    );
     expect(sequenceEditorStore.getState().readingFrame).toBe(2);
   });
 

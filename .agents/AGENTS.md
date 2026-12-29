@@ -148,29 +148,36 @@ existing hook/dialog boundaries rather than inside the tree renderer.
 The sequence editor has three explicit layers:
 
 ```text
-React UI
-  -> useEngineWorker() / RPC protocol
-    -> Web Worker
-      -> wasm-bindgen MsaEngine
-        -> Rust alignment matrix and edit history
+React UI (SequenceEditor)
+  -> EditorWorkerService (Comlink proxy + command queue)
+    -> EngineWorker / AlignerWorker (Web Workers)
+      -> wasm-bindgen MsaEngine (+ Tsify wire types)
+        -> Rust alignment matrix, domain modules, and edit history
 ```
 
-The Rust engine in `engine/src/lib.rs` is the single source of truth for the
-alignment. It parses FASTA, owns the row-major byte matrix, applies edits,
-maintains undo/redo, and returns bounded viewport slices. It does not access the
-DOM, network, or React.
+The Rust engine under `packages/apps/sequence-editor/engine/src/` is the single
+source of truth for the alignment. `lib.rs` is the thin `#[wasm_bindgen]`
+entrypoint; core primitives live at the crate root (`alphabets`, `constants`,
+`data_modification`, `errors`, `viewport`), while domain logic lives in
+dedicated modules (`alignment`, `history`, `io`, `mutations`, `search`).
+Mutating `MsaEngine` methods go through `track_modification` and return
+`Result<DataModificationResult, StructuredEngineError>`, with TypeScript
+declarations emitted directly into `engine/wasm/sequence_editor.d.ts` via
+`tsify`. The engine does not access the DOM, network, or React.
 
-The frontend worker bridge lives under `frontend/src/engine/`. The hook exposes
-an asynchronous `EngineClient` and handles request correlation, message
-serialization, initialization, errors, and transferred buffers. Call
-`useEngineWorker()` once for an editor instance and pass the returned client
-through props. Multiple hook calls create independent workers and independent
-engines.
+The frontend worker bridge lives under `frontend/src/classes/workers/`
+(`EngineWorker`, `AlignerWorker`) and `frontend/src/classes/services/`
+(`EditorWorkerService`). `EditorWorkerService` serializes commands through a
+Comlink proxy, propagates `DataModificationResult` and `StructuredEngineError`,
+and runs off-thread MAFFT re-alignment in an ephemeral `AlignerWorker`.
 
-The renderer should request only the visible viewport. The engine uses inclusive
-row/column ranges and pads columns beyond a sequence's end with ASCII space.
-After a mutation, refetch the affected viewport. The engine's API and design
-contracts are documented in:
+The renderer requests only the visible viewport. Coordinates are inclusive
+0-indexed ranges; Rust `update_viewport` returns full clamped rows padded to
+`alignment_width` with ASCII space (`0x20`), and `EngineWorker` slices visible
+columns into a fixed-stride `rows * cols` buffer (optionally attaching
+`codon_overlay` or returning translated views via `translate`). After a
+mutation (`result.changed === true`), refetch metadata and the affected
+viewport. The engine's API and design contracts are documented in:
 
 - `packages/apps/sequence-editor/engine/engine-api.md` for frontend consumers.
 - `packages/apps/sequence-editor/engine/engine.md` for Rust implementation and
@@ -386,16 +393,20 @@ buffer ownership, viewport dimensions, and error propagation.
   rename it manually in generated output.
 - The engine expects pre-aligned FASTA input. It does not perform alignment and
   does not force every loaded row to have the same length.
-- Sequence-editor viewport ranges are inclusive. The returned byte invariant is
-  `bytes.length === rows * cols`; invalid ranges return an empty result.
+- Sequence-editor viewport ranges are inclusive. Rust `update_viewport` returns
+  full clamped rows padded to `alignment_width`; `EngineWorker` slices columns
+  to maintain the frontend `bytes.length === rows * cols` invariant, and
+  invalid ranges return an empty result.
 - Both structural and base-substitution edits use compact, reversible
   `UndoCommand` deltas or pointer swaps (`Substitutions`, `HorizontalMove`,
   `RowReorder`, `InsertAtSubset`, `DeleteAtSubset`, `DeleteColumn`, `DeletedRow`,
   `PrependedSequences`, `ReplaceMatrix`) rather than full-matrix clones. History
   is bounded by `DEFAULT_MAX_UNDO_DEPTH` (2000) and `DEFAULT_MAX_HISTORY_BYTES`
-  (256 MiB) via `VecDeque` eviction, and empty mutations leave history,
-  `revision`, and `aminoacid_sequences` untouched. Performance changes must
-  preserve these invariants unless the engine design documentation is updated too.
+  (256 MiB) via `VecDeque` eviction. Mutating methods return
+  `DataModificationResult { changed, revision }`, and no-op mutations return
+  `changed: false` while leaving history, `revision`, `aminoacid_sequences`,
+  and `codon_overlay` untouched. Performance changes must preserve these
+  invariants unless the engine design documentation is updated too.
 - Phylogeny calculations run in the browser and may depend on worker-preloaded
   Biowasm tools. Avoid moving large calculations onto the React render path.
 - `mst-viewer` and `record-merger` are not currently implemented packages in

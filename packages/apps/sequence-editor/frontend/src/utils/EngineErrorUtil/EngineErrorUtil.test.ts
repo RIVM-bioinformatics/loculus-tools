@@ -31,3 +31,18 @@ describe('EngineErrorUtil.getEngineErrorMessage', () => {
     expect(EngineErrorUtil.getEngineErrorMessage(error)).toBe(expected);
   });
 });
+
+describe('EngineErrorUtil.isStructuredEngineError', () => {
+  it('recognizes structured engine errors with and without context', () => {
+    expect(EngineErrorUtil.isStructuredEngineError({ code: 'StaleRevision', message: 'stale' })).toBe(true);
+    expect(EngineErrorUtil.isStructuredEngineError({ code: 'AlignmentMismatch', context: { row: 1 }, message: 'bad' })).toBe(true);
+  });
+
+  it('rejects values without string code and message fields', () => {
+    expect(EngineErrorUtil.isStructuredEngineError(new Error('plain'))).toBe(false);
+    expect(EngineErrorUtil.isStructuredEngineError({ code: 1, message: 'numeric code' })).toBe(false);
+    expect(EngineErrorUtil.isStructuredEngineError({ code: 'NoMessage' })).toBe(false);
+    expect(EngineErrorUtil.isStructuredEngineError(null)).toBe(false);
+    expect(EngineErrorUtil.isStructuredEngineError('StaleRevision')).toBe(false);
+  });
+});

@@ -16,17 +16,16 @@ Engine crates are native Rust crates with `Cargo.toml`.
 
 1. **Test Location and Organization**:
    - Do **not** place tests inline inside implementation source files.
-   - Place unit tests in separate linked test module files under `src/`, named `<module>_tests.rs` (e.g. `engine_tests.rs` for `lib.rs`, `alphabets_tests.rs` for `alphabets.rs`, `search_algorithms_tests.rs` for `search_algorithms.rs`).
-   - Declare and link test modules in `src/lib.rs` using `#[cfg(test)] mod <module>_tests;`. This keeps implementation source files focused strictly on their code and ensures `cargo test` output is clearly namespaced (e.g. `engine_tests::...`, `alphabets_tests::...`).
+   - Place domain-specific unit tests in `<domain>/tests.rs` (e.g. `src/alignment/tests.rs`, `src/history/tests.rs`, `src/io/tests.rs`, `src/mutations/tests.rs`, `src/search/tests.rs`) and declare them in `<domain>/mod.rs` with `#[cfg(test)] mod tests;`.
+   - Place root-layer unit tests, shared fixtures (`src/tests/helpers.rs`), and cross-module workflow tests under `src/tests/` (e.g. `alphabets.rs`, `data_modification.rs`, `errors.rs`, `viewport.rs`, `workflows.rs`), declared in `src/lib.rs` via `#[cfg(test)] mod tests;`. This keeps implementation modules focused and clearly namespaces `cargo test` output (e.g. `io::tests::...`, `mutations::tests::...`, `tests::viewport::...`).
    - Broader integration tests spanning multiple subsystems or full binary/WASM flows can live in `engine/tests/`.
 2. **Key Invariants to Test**:
    - Inclusive coordinate ranges `(start_row..=end_row, start_col..=end_col)`.
-   - Viewport row clamping (`end_row` clamped to loaded sequence bounds) and byte slice invariant: `bytes.len() == rows * cols`.
-   - Empty results (`0` bytes) when `start_row > clamped_row_end` or `start_col > end_col`.
-   - Padding beyond sequence ends with ASCII spaces (`0x20`).
-   - Mutations: single-base edits, rectangular range edits, row reordering, and gap insertions.
-   - Undo/redo stacks: structural operations (full snapshots) vs base substitutions (compact records).
-   - Error handling: malformed FASTA, invalid coordinate bounds, empty inputs.
+   - Viewport row clamping (`end_row` clamped to loaded sequence bounds), full-row space padding (`0x20`) to `alignment_width`, and empty results (`0` bytes) when `start_row > clamped_row_end` or `start_col > end_col`.
+   - `DataModificationResult { changed, revision }`: applied edits report `changed: true` and advance `revision`; no-ops report `changed: false` and preserve history, `revision`, `aminoacid_sequences`, and `codon_overlay`.
+   - Mutations: single-base edits, rectangular range edits, row reordering, row deletion, horizontal moves, and gap insertions/deletions.
+   - Undo/redo stacks: compact reversible `UndoCommand` deltas and pointer swaps bounded by `DEFAULT_MAX_UNDO_DEPTH` and `DEFAULT_MAX_HISTORY_BYTES`, clearing `aminoacid_sequences` and `codon_overlay` on applied changes.
+   - Error handling: malformed FASTA, invalid IUPAC/reading-frame inputs, stale revisions, and empty inputs returning `StructuredEngineError`.
 3. **Execution**:
    ```bash
    cd packages/apps/<app>/engine

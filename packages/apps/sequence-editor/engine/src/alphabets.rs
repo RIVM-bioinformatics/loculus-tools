@@ -1,7 +1,38 @@
-//! Sequence alphabets for the sequence-editor engine.
+//! Sequence alphabets and nucleotide-to-amino-acid translation for the sequence-editor engine.
 //!
-//! Provides a bitset-based [`Alphabet`] type and pre-built constants for
-//! IUPAC nucleotide codes, gap characters, and a stub for amino acids.
+//! Provides a bitset-based [`Alphabet`] type, pre-built constants for
+//! IUPAC nucleotide codes, gap characters, and amino acids, plus pure
+//! codon and three-frame sequence translation helpers.
+
+use crate::MsaEngine;
+use crate::errors::{ErrorContext, StructuredEngineError};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TranslateError {
+    InvalidReadingFrame { frame: u8 },
+}
+
+impl From<TranslateError> for StructuredEngineError {
+    fn from(error: TranslateError) -> Self {
+        match error {
+            TranslateError::InvalidReadingFrame { frame } => Self {
+                code: "InvalidReadingFrame".to_owned(),
+                message: format!("Invalid reading frame {frame}; expected frame 1, 2, or 3"),
+                context: Some(Box::new(ErrorContext {
+                    frame: Some(frame),
+                    ..ErrorContext::default()
+                })),
+            },
+        }
+    }
+}
+
+pub(crate) fn validate_reading_frame(frame: u8) -> Result<(), TranslateError> {
+    if !(1..=3).contains(&frame) {
+        return Err(TranslateError::InvalidReadingFrame { frame });
+    }
+    Ok(())
+}
 
 // Alphabet type
 
@@ -164,4 +195,112 @@ pub const fn translate_codon(codon: [u8; 3]) -> u8 {
         b"GGT" | b"GGC" | b"GGA" | b"GGG" => b'G',
         _ => b'X',
     }
+}
+
+pub(crate) fn ensure_amino_acid_cache(
+    engine: &mut MsaEngine,
+    reading_frame: u8,
+) -> Result<(), StructuredEngineError> {
+    validate_reading_frame(reading_frame)?;
+
+    if engine.aminoacid_sequences.is_empty() || engine.reading_frame != Some(reading_frame) {
+        engine.aminoacid_sequences =
+            translate_amino_acids(reading_frame, &engine.nucleotide_sequences);
+        engine.reading_frame = Some(reading_frame);
+        engine.codon_overlay.clear(); // invalidate codon overlay when amino acid sequences are updated
+    }
+
+    Ok(())
+}
+
+pub(crate) fn get_aminoacid_sequences(
+    engine: &mut MsaEngine,
+    reading_frame: u8,
+) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+    ensure_amino_acid_cache(engine, reading_frame)?;
+
+    Ok(js_sys::Uint8Array::from(
+        engine.aminoacid_sequences.concat().as_slice(),
+    ))
+}
+
+pub(crate) fn translate(
+    engine: &mut MsaEngine,
+    reading_frame: u8,
+) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+    ensure_amino_acid_cache(engine, reading_frame)?;
+    if !engine.include_translation_map || engine.nucleotide_sequences.is_empty() {
+        return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+    }
+
+    Ok(js_sys::Uint8Array::from(
+        engine.aminoacid_sequences.concat().as_slice(),
+    ))
+}
+
+/// Get the amino acid sequences for a specific reading frame from the nucleotide sequences.
+/// `reading_frame` should be 1, 2, or 3.
+/// `nucleotide_sequences` is a slice of nucleotide sequences to translate.
+///
+/// Returns a vector of amino acid sequences corresponding to the input nucleotide sequences.
+pub fn translate_amino_acids(reading_frame: u8, nucleotide_sequences: &[Vec<u8>]) -> Vec<Vec<u8>> {
+    let mut aminoacid_sequences = Vec::new();
+    let frame_offset = usize::from(reading_frame - 1);
+    for seq in nucleotide_sequences.iter() {
+        let mut amino_acid_sequence: Vec<u8> = Vec::new();
+
+        // Check if the sequence is shorter than the frame offset and adjust accordingly
+        let sequence_frame_offset = frame_offset.min(seq.len());
+
+        amino_acid_sequence.extend(vec![b'X'; sequence_frame_offset.div_ceil(3)]);
+
+        // Translate codons in the sequence starting from the reading frame offset
+        for codon in seq[sequence_frame_offset..].chunks(3) {
+            if codon.len() < 3 {
+                // If the codon is incomplete, fill with X
+                amino_acid_sequence.extend(vec![b'X']);
+            } else {
+                let translated_codon = translate_codon([codon[0], codon[1], codon[2]]);
+                amino_acid_sequence.extend(vec![translated_codon]);
+            }
+        }
+        aminoacid_sequences.push(amino_acid_sequence);
+    }
+
+    let alignment_width = aminoacid_sequences.iter().map(Vec::len).max().unwrap_or(0);
+    for amino_acid_sequence in &mut aminoacid_sequences {
+        amino_acid_sequence.resize(alignment_width, b' ');
+    }
+    aminoacid_sequences
+}
+
+/// Derive the nucleotide-aligned amino acid codon overlay for a specific reading frame
+/// from pre-translated `aminoacid_sequences` and `nucleotide_sequences`.
+/// `reading_frame` should be 1, 2, or 3.
+/// `alignment_width` is the width to which each overlay sequence should be padded.
+pub fn create_codon_overlay(
+    reading_frame: u8,
+    aminoacid_sequences: &[Vec<u8>],
+    nucleotide_sequences: &[Vec<u8>],
+    alignment_width: usize,
+) -> Vec<Vec<u8>> {
+    nucleotide_sequences
+        .iter()
+        .zip(aminoacid_sequences)
+        .map(|(nucleotide_seq, amino_seq)| {
+            let mut overlay = Vec::with_capacity(alignment_width);
+            let prefix_length = usize::from(reading_frame - 1).min(nucleotide_seq.len());
+            overlay.resize(prefix_length, b'X');
+
+            for (amino_index, codon) in
+                (usize::from(prefix_length > 0)..).zip(nucleotide_seq[prefix_length..].chunks(3))
+            {
+                let amino = amino_seq[amino_index];
+                overlay.extend(std::iter::repeat_n(amino, codon.len()));
+            }
+
+            overlay.resize(alignment_width, b' ');
+            overlay
+        })
+        .collect()
 }

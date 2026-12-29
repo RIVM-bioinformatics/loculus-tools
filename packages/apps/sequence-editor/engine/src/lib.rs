@@ -22,30 +22,7 @@ use mafft::{AlignmentMode, MafftEngine, ScoringModel, SeqType, Sequence, Sequenc
 use serde::Serialize;
 use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
-
-// Bound to the JS `console.log`, so this works in both the main thread and
-// Web Worker (the engine's actual home) — both expose a global `console`.
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
-}
-
-/// `println!`-style logging that shows up in the browser/worker devtools
-/// console. Use like `console_log!("query={:?} rows={}", query, n);`.
-#[cfg(target_arch = "wasm32")]
-macro_rules! console_log {
-    ($($arg:tt)*) => { $crate::log(&format!($($arg)*)) };
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-macro_rules! console_log {
-    ($($arg:tt)*) => {
-        let _ = format!($($arg)*);
-    };
-}
-mod search; // mod search uses console_log! for logging, so it must be declared after the macro.
+mod search;
 
 #[wasm_bindgen]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

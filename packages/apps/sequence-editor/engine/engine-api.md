@@ -206,30 +206,18 @@ interface EngineViewportResult {
 }
 ```
 
-### `translate(bounds, readingFrame): Promise<EngineViewportResult>`
-
-Fetches a windowed slice of the condensed amino-acid translation for 1-based
-`readingFrame` (`1`, `2`, or `3`). Incomplete leading/trailing codons are
-marked `'X'`, and shorter rows are right-padded with ASCII space (`0x20`).
-
-### `search(query, checkRecordNames): Promise<EngineSearchResult>`
-
-Runs case-insensitive search across nucleotide sequences, the active cached
-amino-acid translation, and (when `checkRecordNames` is `true`) UTF-8 record
-names, capped at `10_000` matches (`truncated: true` when clipped).
-
 **Slice semantics:**
 
 - Rows `[startRow, endRow]` and columns `[startCol, endCol]` are **inclusive**.
 - Every row contributes exactly `cols` bytes, so you can index
-  `bytes[row * cols + col]` directly.
-- Columns beyond the end of a sequence are padded with **space** (`0x20`).
-- Invalid ranges are safe: if `startRow > endRow` or `startCol > endCol`, the
-  returned `bytes` is empty (`cols` will be `0` for invalid column ranges).
-- **Important:** `rows` must be derived from the actual returned data, not from
-  the request. When column range is invalid (`startCol > endCol`), `cols` is `0`
-  and `bytes.length === 0`, so `rows === 0`. Always enforce the invariant
-  `bytes.length === rows * cols`.
+  `bytes[row * cols + col]` directly (`bytes.length === rows * cols`).
+- Columns beyond the end of a sequence or `alignmentWidth` are padded with
+  **space** (`0x20`).
+- Bounds must be non-negative safe integers with `startRow <= endRow` and
+  `startCol <= endCol`; `EngineWorker` rejects invalid or unordered bounds with
+  an `Error`.
+- Rows beyond `sequenceCount` are clamped; when `startRow >= sequenceCount` (or
+  the engine is empty), `rows` is `0` and `bytes` is empty.
 - The returned `bytes` is a **standalone copy** — you own it and it will not be
   overwritten by later calls.
 
@@ -245,13 +233,25 @@ names, capped at `10_000` matches (`truncated: true` when clipped).
 | `0x20` | ` ` | Padding (beyond sequence end) |
 
 ```ts
-const { bytes, rows, cols } = await engine.viewport({
+const { bytes, rows, cols } = await editorService.viewport({
   startRow: 0, endRow: 2, startCol: 0, endCol: 7,
 });
 // bytes.length === rows * cols
 const baseAt = (row: number, col: number) =>
   String.fromCharCode(bytes[row * cols + col]);
 ```
+
+### `translate(bounds, readingFrame): Promise<EngineViewportResult>`
+
+Fetches a windowed slice of the condensed amino-acid translation for 1-based
+`readingFrame` (`1`, `2`, or `3`). Incomplete leading/trailing codons are
+marked `'X'`, and shorter rows are right-padded with ASCII space (`0x20`).
+
+### `search(query, checkRecordNames): Promise<EngineSearchResult>`
+
+Runs case-insensitive search across nucleotide sequences, the active cached
+amino-acid translation, and (when `checkRecordNames` is `true`) UTF-8 record
+names, capped at `10_000` matches (`truncated: true` when clipped).
 
 ### `exportGappedFasta(): Promise<string>`
 
@@ -603,6 +603,7 @@ try {
 | `"InvalidAlphabet"` | `load()` / `loadFasta()` | A sequence contains a character outside IUPAC nucleotides and `-`; the rejected load is atomic. |
 | `"InvalidFastaFormat"` | `load()` / `loadFasta()` | Sequence data appears before the first FASTA header. |
 | `"InvalidReadingFrame"` | `translate()`, `codon_overlay()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
+| `"InvalidUtf8"` | `align_fasta()` | A sequence could not be encoded as UTF-8 when formatting aligned FASTA. |
 | `"StaleRevision"` | `applyAlignedFasta()` | The engine `revision` changed between exporting FASTA and applying the aligned result. |
 | `"AlignmentMismatch"` | `applyAlignedFasta()` | Sequence count, lengths, headers, or ungapped residues do not match the current matrix. |
 | `"EmptySequence"` | `realign()`, `align_fasta()` | Fewer than 2 sequences contain non-gap nucleotide residues. |

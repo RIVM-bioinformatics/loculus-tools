@@ -108,14 +108,14 @@ export type EngineMeta = {
   undoDepth: number;
 };
 
-/** A single search match, matching the Rust `search_algorithms::Match`. */
+/** A single search match, matching the Rust `search::algorithms::Match`. */
 export type EngineSearchMatch = {
   col: number;
   matrix_type: MATRIX_TYPE;
   row: number;
 };
 
-/** Search results, matching the Rust `search_algorithms::SearchResult`. */
+/** Search results, matching the Rust `search::algorithms::SearchResult`. */
 export type EngineSearchResult = {
   num_matches: number;
   positions: EngineSearchMatch[];
@@ -275,7 +275,7 @@ export type MoveRowsOptions =
 // Worker → Main responses
 // ---------------------------------------------------------------------------
 
-/**The following types match the Rust `search_algorithms::Match` and search_algorithms::SearchResult structures. */
+/** The following types match the Rust `search::algorithms::Match` and `search::algorithms::SearchResult` structures. */
 export type SearchMatch = {
   col: number;
   matrix_type: MATRIX_TYPE;

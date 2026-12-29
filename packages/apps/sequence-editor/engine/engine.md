@@ -70,11 +70,10 @@ It is purely a synchronous in-memory data engine.
 > worker, off the main thread, so a large FASTA parse or a structural insert
 > across 80 sequences never drops a frame on the UI thread. Doing this in
 > React would block rendering for a noticeable period.
-> 6. **Future features require speed.** Features that are not yet implemented,
-> such as live 3-frame nucleotide→amino-acid translation, and especially searching
-> the sequences for exact (multiple) matches of user-input are computationally expensive.
-> These actions gain massively from compiled language implementation and the ability to
-> run off the main thread.
+> 6. **Computationally heavy features require speed.** Features such as 3-frame
+> nucleotide→amino-acid translation, codon overlays, multi-match search, and
+> progressive MAFFT re-alignment are computationally expensive. These actions
+> gain significantly from a compiled implementation running off the main thread.
 
 ---
 
@@ -744,14 +743,11 @@ The UI never calls the WASM module directly:
 | Amino-acid translation & codon overlay (`translate`, `codon_overlay`, 1-based reading frames) | ✅ Done |
 | Search (nucleotides, cached amino acids, UTF-8 record names) | ✅ Done |
 | Comlink Web Worker bridge (`EngineWorker`, `AlignerWorker`, `EditorWorkerService`) & 2D Canvas renderer | ✅ Done (in `frontend/`) |
-| Sequence search | ⏳ Not yet implemented in the engine |
 
-The engine covers the core data, mutation, and history layers. The worker bridge
-and test harness are implemented as consumers in `www/`. The Canvas renderer,
-the dynamic 3-frame translation layer, and sequence search are future work and
-would extend the engine's API (e.g. `RenderMode`, `set_render_mode`,
-`set_reading_frame`, `get_display_width`, a codon-translating viewport path, and
-a search/hit-navigation API).
+The engine covers the core alignment matrix, FASTA I/O, mutation core, bounded
+undo/redo history, 3-frame translation/codon overlays, search, and MAFFT
+re-alignment. The Comlink worker bridge (`EngineWorker`, `AlignerWorker`),
+`EditorWorkerService`, and 2D Canvas renderer live in `frontend/`.
 
 ---
 
@@ -759,18 +755,11 @@ a search/hit-navigation API).
 
 - **Ragged alignments:** `load_fasta` does not enforce uniform row length; the
   caller must detect and handle raggedness via `get_row_length`.
-- **Canvas renderer:** The production renderer will be a 2D `<canvas>` that
-  paints the sliding-window viewport (the same pattern demonstrated by the test
-  harness), rather than a WebGL pipeline. This keeps the rendering layer simple
-  and maintainable while still hitting 60 FPS for the expected dataset sizes.
-- **Translation layer:** Not yet implemented. When added, the engine will
-  translate nucleotides to amino acids on the fly for the visible viewport
-  only, keeping nucleotides as the single source of truth. Editing in amino-acid
-  mode will require validation (e.g. disallowing single-base substitutions,
-  which are ambiguous at the codon level).
-- **Sequence search:** Not yet implemented. When added, the engine will search
-  the full matrix in Rust (exact match, and gap-insensitive matching for
-  primers/motifs), cache hit coordinates internally, and expose navigation
-  (next/previous hit) so the frontend can jump between matches without ever
-  holding the full matrix. In amino-acid mode, search will switch to searching
-  translated peptide motifs.
+- **Untyped search wire return:** `MsaEngine::search` still returns
+  `Result<JsValue, JsValue>` rather than a Tsify-generated wire interface.
+- **Full-row viewport extraction:** Rust `update_viewport` currently writes
+  full clamped rows padded to `alignment_width` and relies on `EngineWorker` to
+  slice the visible column range `[startCol, endCol]`.
+- **Amino-acid editing & gap-insensitive search:** Editing remains
+  nucleotide-based, and search currently performs exact case-insensitive
+  matching (no gap-insensitive motif matching yet).

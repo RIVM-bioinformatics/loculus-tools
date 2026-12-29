@@ -10,16 +10,16 @@ pub(crate) fn inclusive_range_len(start: usize, end: usize) -> Option<usize> {
     end.checked_sub(start)?.checked_add(1)
 }
 
-/// Extract a windowed slice of the matrix into the reusable viewport buffer
-/// and return it as a `Uint8Array`.
+/// Extract clamped rows of the matrix into the reusable viewport buffer
+/// and return them as a `Uint8Array`.
 ///
-/// The slice covers rows `[start_row, end_row]` inclusive and columns
-/// `[start_col, end_col]` inclusive. Row indices are clamped to the
-/// number of loaded sequences. Every row always contributes exactly
-/// `(end_col - start_col + 1)` bytes; columns that lie beyond the end of
-/// the sequence are filled with `b' '` (space). This keeps the buffer
-/// strictly row-major with a fixed stride, so callers can index
-/// `bytes[r * cols + c]` without inspecting per-row lengths.
+/// Validates inclusive bounds `[start_row, end_row]` and `[start_col, end_col]`
+/// (clamping `end_row` to the loaded sequence count and returning an empty
+/// `Uint8Array` on empty alignments, invalid ranges, or oversized requests).
+/// Each clamped row is emitted in full and right-padded with `b' '` (space)
+/// to `alignment_width` (`rows * alignment_width` bytes); the frontend
+/// `EngineWorker` slices columns `[start_col, end_col]` into a fixed-stride
+/// `rows * cols` buffer.
 pub(crate) fn update_viewport(
     engine: &mut MsaEngine,
     start_row: usize,

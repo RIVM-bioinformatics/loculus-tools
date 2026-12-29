@@ -523,7 +523,7 @@ To support non-blocking and cancelable sequence re-alignment, the engine provide
 
 ### 5.10 Structured errors
 
-WASM-facing data-modifying methods return `Result<DataModificationResult, StructuredEngineError>`, and `translate` / `codon_overlay` / FASTA export methods return `Result<_, StructuredEngineError>`. The private `MutateError`, `DeleteError`, `MoveError` (in `src/mutations/errors.rs`), and `TranslateError` (in `src/alphabets.rs`) variants preserve the failing coordinates, base, direction, or reading frame. Their conversions produce a stable error code, readable message, and optional `ErrorContext` fields.
+WASM-facing data-modifying methods return `Result<DataModificationResult, StructuredEngineError>`, and `translate` / `codon_overlay` / `get_aminoacid_sequences` / `search` / FASTA export / standalone `align_fasta` return `Result<_, StructuredEngineError>`. The private `MutateError`, `DeleteError`, `MoveError` (in `src/mutations/errors.rs`), and `TranslateError` (in `src/alphabets.rs`) variants preserve the failing coordinates, base, direction, or reading frame. Their conversions produce a stable error code, readable message, and optional `ErrorContext` fields.
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Tsify)]
@@ -582,6 +582,7 @@ Optional context fields are omitted when absent.
 | `EmptySequence` | Fewer than 2 sequences contain nucleotide residues for alignment. | `row`, `sequenceId` |
 | `InputTooLarge` | Matrix or alignment exceeds `MAX_ALIGNMENT_*` limits. | None |
 | `AlignmentFailed` | MAFFT returned an invalid aligned sequence set. | None |
+| `SerializationError` | `search` failed to serialize its `SearchResult` across the WASM boundary. | None |
 
 ---
 
@@ -756,8 +757,10 @@ re-alignment. The Comlink worker bridge (`EngineWorker`, `AlignerWorker`),
 
 - **Ragged alignments:** `load_fasta` does not enforce uniform row length; the
   caller must detect and handle raggedness via `get_row_length`.
-- **Untyped search wire return:** `MsaEngine::search` still returns
-  `Result<JsValue, JsValue>` rather than a Tsify-generated wire interface.
+- **Untyped search wire return:** `MsaEngine::search` returns
+  `Result<JsValue, StructuredEngineError>` — errors are typed, but the `Ok`
+  payload (`SearchResult`) is still an untyped `JsValue` rather than a
+  Tsify-generated wire interface.
 - **Full-row viewport extraction:** Rust `update_viewport` currently writes
   full clamped rows padded to `alignment_width` and relies on `EngineWorker` to
   slice the visible column range `[startCol, endCol]`.

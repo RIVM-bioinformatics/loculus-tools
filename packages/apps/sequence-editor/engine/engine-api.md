@@ -611,6 +611,7 @@ try {
 | `"EmptySequence"` | `realign()`, `align_fasta()` | Fewer than 2 sequences contain non-gap nucleotide residues. |
 | `"InputTooLarge"` | `realign()`, `align_fasta()` | Alignment input or output exceeds engine memory limits. |
 | `"AlignmentFailed"` | `realign()`, `align_fasta()` | MAFFT returned an invalid aligned sequence set. |
+| `"SerializationError"` | `search()` | Search results could not be serialized across the WASM boundary. |
 
 ---
 

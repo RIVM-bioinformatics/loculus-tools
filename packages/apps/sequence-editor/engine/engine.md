@@ -275,9 +275,10 @@ that worker's WASM linear memory. Wire types (`DataModificationResult`,
 | -------- | ----------- | ------------- |
 | `update_viewport` | `update_viewport(startRow, endRow, startCol, endCol): Uint8Array` | Validate inclusive bounds against `MAX_VIEWPORT_BYTES`, refill the reusable viewport buffer with full clamped rows padded with `b' '` to `alignment_width` (`rows * alignment_width` bytes), and return a `Uint8Array`. Returns an empty `Uint8Array` on empty matrix or invalid/oversized bounds. |
 | `get_viewport_len` | `get_viewport_len(): number` | Bytes currently held in the viewport buffer. |
-| `codon_overlay` | `codon_overlay(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`) and, when `include_codon_map` is `true`, lazily compute and return the flattened codon overlay (`sequence_count * alignment_width` bytes, incomplete leading/trailing codons marked `'X'`, short rows space-padded). |
-| `translate` | `translate(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`) and, when `include_translation_map` is `true`, lazily compute and return flattened fixed-width condensed amino-acid sequences. |
-| `search` | `search(query: string, checkRecordNames: boolean): SearchResult` | Case-insensitive search across nucleotides, cached amino-acid sequences, and (when enabled) UTF-8 record names, capped at `MAX_SEARCH_RESULTS` (`10_000`). |
+| `codon_overlay` | `codon_overlay(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`), ensure the centralized `aminoacid_sequences` cache is up to date, and when `include_codon_map` is `true`, derive and return the flattened codon overlay (`sequence_count * alignment_width` bytes, incomplete leading/trailing codons marked `'X'`, short rows space-padded). |
+| `get_aminoacid_sequences` | `get_aminoacid_sequences(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`), ensure the centralized `aminoacid_sequences` cache is up to date, and return flattened fixed-width condensed amino-acid sequences regardless of `include_translation_map`. |
+| `translate` | `translate(readingFrame: number): Uint8Array` | Validate 1-based `readingFrame` (`1`, `2`, or `3`), ensure the centralized `aminoacid_sequences` cache is up to date, and when `include_translation_map` is `true`, return flattened fixed-width condensed amino-acid sequences. |
+| `search` | `search(query: string, readingMode: ReadingMode, readingFrame: number): SearchResult` | Case-insensitive search across the active sequence matrix (`Nucleotides` / `NucleotidesPlusAminoacids` search nucleotides; `AminoAcid` / `AminoAcidsCondensed` ensure the `readingFrame` amino-acid cache and search amino acids) plus UTF-8 record names, capped at `MAX_SEARCH_RESULTS` (`10_000`). |
 
 **Viewport slice semantics:**
 
@@ -572,7 +573,7 @@ Optional context fields are omitted when absent.
 | `MutateNotIupac` | Target or replacement character is not IUPAC or `-`. | `row`, `col`, and/or `base` |
 | `MoveNotIupac` | Selected block contains a non-IUPAC character. | `row`, `col`, `base` |
 | `MoveNoGapTarget` | No adjacent gap or alignment boundary reached. | `row`, `col`, `direction`, and optional `base` |
-| `InvalidReadingFrame` | `translate` or `codon_overlay` requested a frame outside 1, 2, or 3. | `frame` |
+| `InvalidReadingFrame` | `translate`, `codon_overlay`, `get_aminoacid_sequences`, or `search` requested a frame outside 1, 2, or 3. | `frame` |
 | `InvalidAlphabet` | Sequence contains characters outside IUPAC nucleotides and `-`. | `invalidCharacters` lists every occurrence; scalar fields mirror the first |
 | `InvalidFastaFormat` | Sequence data appears before a FASTA header. | `line` |
 | `InvalidUtf8` | Sequence could not be encoded as UTF-8 during `align_fasta`. | `sequenceId` |

@@ -1,5 +1,4 @@
 // @vitest-environment node
-
 import {
   beforeEach,
   describe,
@@ -8,6 +7,8 @@ import {
   vi,
 } from 'vitest';
 import { MoveDirection } from '@rivm-loculus-tools/sequence-editor-wasm';
+
+import { READING_MODE } from '../../../models/editor.models';
 
 import { EngineWorker } from './EngineWorker';
 
@@ -98,6 +99,12 @@ vi.mock('@rivm-loculus-tools/sequence-editor-wasm', () => ({
     public constructor() {
       wasmMocks.construct();
     }
+  },
+  ['ReadingMode']: {
+    ['AminoAcid']: 2,
+    ['AminoAcidsCondensed']: 3,
+    ['Nucleotides']: 0,
+    ['NucleotidesPlusAminoacids']: 1,
   },
 }));
 
@@ -323,7 +330,7 @@ describe('EngineWorker', () => {
       undoDepth: 3,
     });
     await expect(worker.name(1)).resolves.toBe('sample-1');
-    await expect(worker.search('G', true)).resolves.toEqual({
+    await expect(worker.search('G', READING_MODE.NUCLEOTIDE, 1)).resolves.toEqual({
       num_matches: 1,
       positions: [{ col: 2, matrix_type: 'nucleotide', row: 1 }],
       query: 'G',
@@ -332,7 +339,7 @@ describe('EngineWorker', () => {
     await expect(worker.undo()).resolves.toEqual({ changed: true, revision: 1 });
     await expect(worker.redo()).resolves.toEqual({ changed: true, revision: 2 });
     await expect(worker.reset()).resolves.toEqual({ changed: true, revision: 3 });
-    expect(wasmMocks.engine.search).toHaveBeenCalledWith('G', true);
+    expect(wasmMocks.engine.search).toHaveBeenCalledWith('G', 0, 1);
     expect(wasmMocks.engine.reset).toHaveBeenCalledOnce();
   });
 

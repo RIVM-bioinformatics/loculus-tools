@@ -88,29 +88,19 @@ pub(crate) fn codon_overlay(
     engine: &mut MsaEngine,
     reading_frame: u8,
 ) -> Result<js_sys::Uint8Array, StructuredEngineError> {
-    if let Err(e) = alphabets::validate_reading_frame(reading_frame) {
-        return Err(StructuredEngineError::from(e));
-    }
+    alphabets::ensure_amino_acid_cache(engine, reading_frame)?;
 
-    if !engine.include_codon_map {
+    if !engine.include_codon_map || engine.nucleotide_sequences.is_empty() {
         return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-    }
-
-    if engine.nucleotide_sequences.is_empty() {
-        return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
-    }
-
-    if engine.codon_overlay.is_empty() || engine.reading_frame != Some(reading_frame) {
-        engine.set_reading_frame(Some(reading_frame));
-        engine.codon_overlay = alphabets::get_amino_acid_codon_overlay(
-            reading_frame,
-            &engine.nucleotide_sequences,
-            engine.alignment_width,
-        );
     }
 
     if engine.codon_overlay.is_empty() {
-        return Ok(js_sys::Uint8Array::new(&wasm_bindgen::JsValue::from(0)));
+        engine.codon_overlay = alphabets::create_codon_overlay(
+            reading_frame,
+            &engine.aminoacid_sequences,
+            &engine.nucleotide_sequences,
+            engine.alignment_width,
+        );
     }
 
     Ok(js_sys::Uint8Array::from(

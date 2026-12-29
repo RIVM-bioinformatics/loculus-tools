@@ -55,7 +55,7 @@ interface EngineWorkerApi {
   reset: () => Promise<DataModificationResult>;
   viewport: (bounds: ViewportBounds, overlayReadingFrame?: number) => Promise<EngineViewportResult>;
   translate: (bounds: ViewportBounds, readingFrame: number) => Promise<EngineViewportResult>;
-  search: (query: string, checkRecordNames: boolean) => Promise<EngineSearchResult>;
+  search: (query: string, readingMode: READING_MODE, readingFrame: number) => Promise<EngineSearchResult>;
   mutate: (rows: number[], columns: number[], base: string) => Promise<DataModificationResult>;
   insert: (rows: number[], column: number) => Promise<DataModificationResult>;
   delete: (rows: number[], column: number) => Promise<DataModificationResult>;
@@ -247,11 +247,13 @@ Fetches a windowed slice of the condensed amino-acid translation for 1-based
 `readingFrame` (`1`, `2`, or `3`). Incomplete leading/trailing codons are
 marked `'X'`, and shorter rows are right-padded with ASCII space (`0x20`).
 
-### `search(query, checkRecordNames): Promise<EngineSearchResult>`
+### `search(query, readingMode, readingFrame): Promise<EngineSearchResult>`
 
-Runs case-insensitive search across nucleotide sequences, the active cached
-amino-acid translation, and (when `checkRecordNames` is `true`) UTF-8 record
-names, capped at `10_000` matches (`truncated: true` when clipped).
+Runs case-insensitive search across the sequence matrix matching `readingMode`
+(nucleotides for `NUCLEOTIDE` and `NUCLEOTIDE_PLUS_AMINO_ACIDS`; translated
+amino acids for `readingFrame` `1`, `2`, or `3` for `AMINO_ACIDS` and
+`AMINO_ACIDS_CONDENSED`) together with UTF-8 record names, capped at `10_000`
+matches (`truncated: true` when clipped).
 
 ### `exportGappedFasta(): Promise<string>`
 
@@ -602,7 +604,7 @@ try {
 | `"MoveNoGapTarget"` | `moveHorizontal()` | No gap adjacent to the block in the move direction. |
 | `"InvalidAlphabet"` | `load()` / `loadFasta()` | A sequence contains a character outside IUPAC nucleotides and `-`; the rejected load is atomic. |
 | `"InvalidFastaFormat"` | `load()` / `loadFasta()` | Sequence data appears before the first FASTA header. |
-| `"InvalidReadingFrame"` | `translate()`, `codon_overlay()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
+| `"InvalidReadingFrame"` | `translate()`, `codon_overlay()`, `get_aminoacid_sequences()`, `search()` | Reading frame is not 1, 2, or 3; context includes `frame`. |
 | `"InvalidUtf8"` | `align_fasta()` | A sequence could not be encoded as UTF-8 when formatting aligned FASTA. |
 | `"StaleRevision"` | `applyAlignedFasta()` | The engine `revision` changed between exporting FASTA and applying the aligned result. |
 | `"AlignmentMismatch"` | `applyAlignedFasta()` | Sequence count, lengths, headers, or ungapped residues do not match the current matrix. |
@@ -625,7 +627,7 @@ try {
 | `exportUngappedFasta` | — | `Promise<string>` | Export full alignment as ungapped FASTA |
 | `viewport` | `bounds, overlayReadingFrame?` | `Promise<EngineViewportResult>` | Fetch a windowed nucleotide slice (optionally with codon overlay) |
 | `translate` | `bounds, readingFrame` | `Promise<EngineViewportResult>` | Fetch a windowed condensed amino-acid translation slice (frame `1..=3`) |
-| `search` | `query, checkRecordNames` | `Promise<EngineSearchResult>` | Case-insensitive search across nucleotides, cached amino acids, and headers |
+| `search` | `query, readingMode, readingFrame` | `Promise<EngineSearchResult>` | Case-insensitive search across the active reading-mode matrix and headers |
 | `mutate` | `rows, columns, base` | `Promise<DataModificationResult>` | Change bases on a subset of rows (`changed: false` on no-op) |
 | `insert` | `rows, col` | `Promise<DataModificationResult>` | Insert a `-` at col on target rows; append `-` on non-targets |
 | `delete` | `rows, col` | `Promise<DataModificationResult>` | Delete a gap at col on target rows (validates target is `-`) |

@@ -190,7 +190,11 @@ export interface EngineWorkerApi {
   name: (row: number) => Promise<string>;
   redo: () => Promise<DataModificationResult>;
   reset: () => Promise<DataModificationResult>;
-  search: (query: string, checkRecordNames: boolean) => Promise<EngineSearchResult>;
+  search: (
+    query: string,
+    readingMode: READING_MODE,
+    readingFrame: number,
+  ) => Promise<EngineSearchResult>;
   translate: (bounds: ViewportBounds, readingFrame: number) => Promise<EngineViewportResult>;
   undo: () => Promise<DataModificationResult>;
   viewport: (bounds: ViewportBounds, overlayReadingFrame?: number) => Promise<EngineViewportResult>;

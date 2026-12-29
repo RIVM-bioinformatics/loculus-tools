@@ -11,29 +11,6 @@
 //! `viewport`), while domain-specific logic lives in dedicated modules
 //! (`io`, `mutations`, `history`, `search`, `alignment`).
 
-// Bound to the JS `console.log`, so this works in both the main thread and
-// Web Worker (the engine's actual home) — both expose a global `console`.
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(js_namespace = console)]
-    fn log(s: &str);
-}
-
-/// `println!`-style logging that shows up in the browser/worker devtools
-/// console. Use like `console_log!("query={:?} rows={}", query, n);`.
-#[cfg(target_arch = "wasm32")]
-macro_rules! console_log {
-    ($($arg:tt)*) => { $crate::log(&format!($($arg)*)) };
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-macro_rules! console_log {
-    ($($arg:tt)*) => {
-        let _ = format!($($arg)*);
-    };
-}
-
 mod alignment;
 mod alphabets;
 mod constants;
@@ -49,7 +26,7 @@ pub use alignment::run_mafft_alignment;
 pub use data_modification::DataModificationResult;
 pub use errors::{EditError, ErrorContext, InvalidCharacterContext, StructuredEngineError};
 pub use mutations::MoveDirection;
-pub use search::search;
+pub use search::{ReadingMode, search};
 
 use constants::{DEFAULT_MAX_HISTORY_BYTES, DEFAULT_MAX_UNDO_DEPTH};
 use history::UndoCommand;
@@ -238,8 +215,13 @@ impl MsaEngine {
     }
 
     #[wasm_bindgen]
-    pub fn search(&self, query: String, check_record_names: bool) -> Result<JsValue, JsValue> {
-        search::search(self, &query, check_record_names)
+    pub fn search(
+        &mut self,
+        query: String,
+        reading_mode: ReadingMode,
+        reading_frame: u8,
+    ) -> Result<JsValue, StructuredEngineError> {
+        search::search(self, &query, reading_mode, reading_frame)
     }
 
     #[wasm_bindgen]
@@ -248,6 +230,14 @@ impl MsaEngine {
         reading_frame: u8,
     ) -> Result<js_sys::Uint8Array, StructuredEngineError> {
         viewport::codon_overlay(self, reading_frame)
+    }
+
+    #[wasm_bindgen]
+    pub fn get_aminoacid_sequences(
+        &mut self,
+        reading_frame: u8,
+    ) -> Result<js_sys::Uint8Array, StructuredEngineError> {
+        alphabets::get_aminoacid_sequences(self, reading_frame)
     }
 
     #[wasm_bindgen]
